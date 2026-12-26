@@ -64,6 +64,42 @@ def login(body: UserLogin, c: Container = Depends(get_container)):
     return TokenOut(access_token=token, token_type="bearer", user=UserOut.model_validate(user))
 
 
+@router.post("/signup", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
+def signup(body: UserCreate, c: Container = Depends(get_container)):
+    """Public self-registration for college accounts (@nscet.edu.in). First user becomes admin."""
+    email = body.email.strip().lower()
+    if not validate_email_domain(email, c.settings.allowed_email_domain):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Account email must belong to @{c.settings.allowed_email_domain}.",
+        )
+
+    if c.repo.get_user_by_email(email) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists. Please sign in instead.",
+        )
+
+    is_first_user = len(c.repo.list_users()) == 0
+    role = "admin" if is_first_user else "faculty"
+    hashed = hash_password(body.password)
+    created = c.repo.create_user(
+        email=email,
+        hashed_password=hashed,
+        full_name=body.full_name.strip(),
+        role=role,
+    )
+
+    expires = timedelta(minutes=c.settings.jwt_expire_minutes)
+    token = create_access_token(
+        data={"sub": created.email, "role": created.role, "name": created.full_name, "uid": created.id},
+        secret_key=c.settings.jwt_secret,
+        algorithm=c.settings.jwt_algorithm,
+        expires_delta=expires,
+    )
+    return TokenOut(access_token=token, token_type="bearer", user=UserOut.model_validate(created))
+
+
 @router.get("/me", response_model=UserOut)
 def get_me(user: User = Depends(get_current_user)):
     """Return profile of the currently signed-in user."""

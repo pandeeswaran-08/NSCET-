@@ -216,6 +216,17 @@ export const api = {
     return res;
   },
 
+  signup: async (fullName: string, email: string, password: string) => {
+    const res = await request<LoginResponse>("/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ full_name: fullName, email, password, role: "faculty" }),
+    });
+    setAuthToken(res.access_token);
+    setStoredUser(res.user);
+    return res;
+  },
+
   logout: () => {
     removeAuthToken();
   },

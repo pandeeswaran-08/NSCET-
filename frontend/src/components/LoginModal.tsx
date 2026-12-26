@@ -13,6 +13,8 @@ import {
   EyeOff,
   X,
   Shield,
+  UserPlus,
+  User,
 } from "lucide-react";
 
 /* ========================================================================= */
@@ -33,23 +35,43 @@ export function SaaSLoginCard({
   onClose,
   isModal = false,
 }: SaaSLoginCardProps) {
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) {
       toast.error("Please enter your college email and password.");
       return;
     }
+    if (mode === "signup") {
+      if (!fullName.trim()) {
+        toast.error("Please enter your full name.");
+        return;
+      }
+      if (password.length < 6) {
+        toast.error("Password must be at least 6 characters.");
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
-      const res = await api.login(email.trim(), password);
+      const res =
+        mode === "signup"
+          ? await api.signup(fullName.trim(), email.trim(), password)
+          : await api.login(email.trim(), password);
       if (res.user) {
         onAuthChange(res.user);
-        toast.success(`Welcome, ${res.user.full_name}`);
+        toast.success(
+          mode === "signup"
+            ? `Account created! Welcome, ${res.user.full_name}`
+            : `Welcome, ${res.user.full_name}`,
+        );
         if (onClose) onClose();
       }
     } catch (err: any) {
@@ -100,15 +122,44 @@ export function SaaSLoginCard({
             <span>AUTHENTICATION</span>
           </div>
           <h2 className="t-title text-text">
-            {currentUser ? "Account" : "Sign in"}
+            {currentUser ? "Account" : mode === "signup" ? "Create account" : "Sign in"}
             <span className="text-primary inline leading-none">.</span>
           </h2>
           <p className="t-body text-text-muted mt-1">
             {currentUser
               ? "Manage your session and account details"
-              : `Sign in with your @${COLLEGE_CONFIG.allowedEmailDomain} credentials`}
+              : mode === "signup"
+                ? `Register with your @${COLLEGE_CONFIG.allowedEmailDomain} email`
+                : `Sign in with your @${COLLEGE_CONFIG.allowedEmailDomain} credentials`}
           </p>
         </div>
+
+        {!currentUser && (
+          <div className="grid grid-cols-2 p-1 rounded-xl bg-bg-page border border-v-border mb-5">
+            <button
+              type="button"
+              onClick={() => setMode("login")}
+              className={`h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                mode === "login"
+                  ? "bg-surface text-text shadow-xs"
+                  : "text-text-muted hover:text-text"
+              }`}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("signup")}
+              className={`h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                mode === "signup"
+                  ? "bg-surface text-text shadow-xs"
+                  : "text-text-muted hover:text-text"
+              }`}
+            >
+              Create account
+            </button>
+          </div>
+        )}
 
         {currentUser ? (
           /* ============================================================= */
@@ -158,9 +209,27 @@ export function SaaSLoginCard({
           </div>
         ) : (
           /* ============================================================= */
-          /* Login Form                                                    */
+          /* Login / Signup Form                                           */
           /* ============================================================= */
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === "signup" && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-text leading-none block">
+                  Full name
+                </label>
+                <div className="relative">
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-text-faint pointer-events-none" strokeWidth={1.75} />
+                  <Input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g. Dr. Arun Kumar"
+                    className="pl-10 h-10 text-sm bg-surface border-v-border text-text placeholder:text-text-faint leading-normal"
+                    required
+                  />
+                </div>
+              </div>
+            )}
             {/* Email */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-text leading-none block">
@@ -209,7 +278,8 @@ export function SaaSLoginCard({
               </div>
             </div>
 
-            {/* Demo credentials card */}
+            {/* Demo credentials card (Login mode only) */}
+            {mode === "login" && (
             <div className="p-3.5 rounded-xl bg-bg-page border border-v-border space-y-2.5">
               <div className="flex items-center justify-between text-xs leading-none">
                 <span className="text-text font-semibold inline-flex items-center gap-1.5">
@@ -251,6 +321,7 @@ export function SaaSLoginCard({
                 </button>
               </div>
             </div>
+            )}
 
             {/* Submit */}
             <Button
@@ -258,8 +329,20 @@ export function SaaSLoginCard({
               disabled={isSubmitting}
               className="w-full h-10 gap-2 bg-primary hover:bg-primary-600 text-white text-sm font-semibold cursor-pointer inline-flex items-center justify-center leading-none shadow-xs"
             >
-              <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-              <span>{isSubmitting ? "Signing in..." : "Sign in to workspace"}</span>
+              {mode === "signup" ? (
+                <UserPlus className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              ) : (
+                <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              )}
+              <span>
+                {isSubmitting
+                  ? mode === "signup"
+                    ? "Creating account..."
+                    : "Signing in..."
+                  : mode === "signup"
+                    ? "Create account & sign in"
+                    : "Sign in to workspace"}
+              </span>
             </Button>
           </form>
         )}
