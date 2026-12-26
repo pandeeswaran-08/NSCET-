@@ -51,18 +51,10 @@ def decode_access_token(
         return None
 
 
-DEFAULT_ADMIN_EMAIL = "pandeesp448@gmail.com"
-
-
-def validate_email_domain(email: str, allowed_domain: str) -> bool:
-    """Validate that the user email belongs to the allowed domain(s) or default admin."""
+def validate_email_domain(email: str, allowed_domain: str = "") -> bool:
+    """Validate basic email format (any domain allowed)."""
     email_clean = email.strip().lower()
     if not email_clean or "@" not in email_clean:
         return False
-    if email_clean == DEFAULT_ADMIN_EMAIL:
-        return True
     user_part, email_domain = email_clean.rsplit("@", 1)
-    if not user_part:
-        return False
-    domains = [d.strip().lower().lstrip("@") for d in allowed_domain.split(",") if d.strip()]
-    return any(email_domain == d or email_domain.endswith("." + d) for d in domains)
+    return bool(user_part and "." in email_domain and not email_domain.startswith(".") and not email_domain.endswith("."))

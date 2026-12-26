@@ -3,7 +3,6 @@ import { api, UserProfile } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { COLLEGE_CONFIG } from "@/lib/college";
 import {
   Lock,
   Mail,
@@ -45,7 +44,7 @@ export function SaaSLoginCard({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) {
-      toast.error("Please enter your college email and password.");
+      toast.error("Please enter your email and password.");
       return;
     }
     if (mode === "signup") {
@@ -118,35 +117,42 @@ export function SaaSLoginCard({
             {currentUser
               ? "Manage your session and account details"
               : mode === "signup"
-                ? `Register with your @${COLLEGE_CONFIG.allowedEmailDomain} email`
-                : `Sign in with your @${COLLEGE_CONFIG.allowedEmailDomain} credentials`}
+                ? "Create a faculty account with any email address"
+                : "Sign in as Admin or Faculty with your email"}
           </p>
         </div>
 
         {!currentUser && (
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-bg-page border border-v-border mb-5">
-            <button
-              type="button"
-              onClick={() => setMode("login")}
-              className={`h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                mode === "login"
-                  ? "bg-surface text-text shadow-xs"
-                  : "text-text-muted hover:text-text"
-              }`}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("signup")}
-              className={`h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                mode === "signup"
-                  ? "bg-surface text-text shadow-xs"
-                  : "text-text-muted hover:text-text"
-              }`}
-            >
-              Create account
-            </button>
+          <div className="space-y-2.5 mb-5">
+            <div className="grid grid-cols-2 p-1 rounded-xl bg-bg-page border border-v-border">
+              <button
+                type="button"
+                onClick={() => setMode("login")}
+                className={`h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  mode === "login"
+                    ? "bg-surface text-text shadow-xs"
+                    : "text-text-muted hover:text-text"
+                }`}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("signup")}
+                className={`h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  mode === "signup"
+                    ? "bg-surface text-text shadow-xs"
+                    : "text-text-muted hover:text-text"
+                }`}
+              >
+                Create faculty account
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-mono text-text-muted px-1">
+              <span>Admin: 1 account</span>
+              <span>•</span>
+              <span>Faculty: Multiple accounts</span>
+            </div>
           </div>
         )}
 
@@ -222,7 +228,7 @@ export function SaaSLoginCard({
             {/* Email */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-text leading-none block">
-                College email
+                Email address
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-text-faint pointer-events-none" strokeWidth={1.75} />
@@ -230,7 +236,7 @@ export function SaaSLoginCard({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="pandeesp448@gmail.com"
+                  placeholder={mode === "signup" ? "faculty@gmail.com" : "pandeesp448@gmail.com"}
                   className="pl-10 h-10 text-sm bg-surface border-v-border text-text placeholder:text-text-faint leading-normal"
                   required
                 />
@@ -284,7 +290,7 @@ export function SaaSLoginCard({
                     ? "Creating account..."
                     : "Signing in..."
                   : mode === "signup"
-                    ? "Create account & sign in"
+                    ? "Create faculty account & sign in"
                     : "Sign in to workspace"}
               </span>
             </Button>

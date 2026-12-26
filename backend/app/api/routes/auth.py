@@ -24,11 +24,11 @@ def login(body: UserLogin, c: Container = Depends(get_container)):
     """Authenticate with college credentials and obtain JWT access token."""
     email = body.email.strip().lower()
 
-    # Enforce college domain restriction
-    if not validate_email_domain(email, c.settings.allowed_email_domain):
+    # Validate basic email format (any email provider allowed)
+    if not validate_email_domain(email):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Login is restricted to official @{c.settings.allowed_email_domain} email addresses.",
+            detail="Please enter a valid email address.",
         )
 
     user = c.repo.get_user_by_email(email)
@@ -66,12 +66,12 @@ def login(body: UserLogin, c: Container = Depends(get_container)):
 
 @router.post("/signup", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
 def signup(body: UserCreate, c: Container = Depends(get_container)):
-    """Public self-registration for college accounts (@nscet.edu.in). First user becomes admin."""
+    """Self-registration for Faculty accounts (any valid email). Only one Admin is allowed."""
     email = body.email.strip().lower()
-    if not validate_email_domain(email, c.settings.allowed_email_domain):
+    if not validate_email_domain(email):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Account email must belong to @{c.settings.allowed_email_domain}.",
+            detail="Please enter a valid email address.",
         )
 
     if c.repo.get_user_by_email(email) is not None:
@@ -80,8 +80,8 @@ def signup(body: UserCreate, c: Container = Depends(get_container)):
             detail="An account with this email already exists. Please sign in instead.",
         )
 
-    is_first_user = len(c.repo.list_users()) == 0
-    role = "admin" if is_first_user else "faculty"
+    has_admin = any(u.role == "admin" for u in c.repo.list_users())
+    role = "faculty" if has_admin else "admin"
     hashed = hash_password(body.password)
     created = c.repo.create_user(
         email=email,
@@ -113,10 +113,16 @@ def register_user(body: UserCreate, c: Container = Depends(get_container), user:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator privileges required.")
 
     email = body.email.strip().lower()
-    if not validate_email_domain(email, c.settings.allowed_email_domain):
+    if not validate_email_domain(email):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Account email must belong to @{c.settings.allowed_email_domain}.",
+            detail="Please enter a valid email address.",
+        )
+
+    if body.role == "admin" and any(u.role == "admin" for u in c.repo.list_users()):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only one administrator account is allowed. Create a faculty account instead.",
         )
 
     hashed = hash_password(body.password)
