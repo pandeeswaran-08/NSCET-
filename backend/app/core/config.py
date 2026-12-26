@@ -71,8 +71,14 @@ class Settings(BaseSettings):
     @property
     def effective_database_url(self) -> str:
         from pathlib import Path
-        if self.database_url.startswith("sqlite:///"):
-            raw_path = self.database_url.replace("sqlite:///", "")
+        url = self.database_url.strip()
+        # Render / Heroku PostgreSQL URL normalization for SQLAlchemy 2.0 + psycopg2
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+psycopg2://", 1)
+        if url.startswith("postgresql://"):
+            return url.replace("postgresql://", "postgresql+psycopg2://", 1)
+        if url.startswith("sqlite:///"):
+            raw_path = url.replace("sqlite:///", "")
             p = Path(raw_path)
             if p.is_absolute():
                 return f"sqlite:///{p.as_posix()}"
@@ -91,7 +97,7 @@ class Settings(BaseSettings):
                 for cand in candidates:
                     if cand.exists():
                         return f"sqlite:///{cand.resolve().as_posix()}"
-        return self.database_url
+        return url
 
     # recognition
     match_threshold: float = 0.45

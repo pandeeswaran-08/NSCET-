@@ -1,0 +1,45 @@
+databases:
+  - name: nscet-attendance-db
+    databaseName: attendance
+    user: attendance
+    plan: free
+    region: singapore
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: nscet-attendance-backend
+    runtime: python
+    rootDir: backend
+    region: singapore
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+    startCommand: sh -c "alembic upgrade head && uvicorn app.api.main:get_app --factory --host 0.0.0.0 --port $PORT"
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: APP_ENV
+        value: prod
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ALLOWED_EMAIL_DOMAIN
+        value: nscet.edu.in
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nscet-attendance-db
+          property: connectionString
+      - key: TIMEZONE
+        value: Asia/Kolkata
+      - key: DETECTOR
+        value: mediapipe
+      - key: DEVICE
+        value: cpu
+      - key: LIVENESS_ENABLED
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: API_KEY
+        generateValue: true
+      - key: KIOSK_TOKEN
+        sync: false

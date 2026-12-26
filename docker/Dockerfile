@@ -6,12 +6,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv
-COPY requirements.txt .
+COPY backend/requirements.txt .
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
-COPY . .
-RUN useradd -m appuser && mkdir -p /srv/data /srv/models && chown -R appuser /srv
+COPY backend/ .
+RUN useradd -m appuser && mkdir -p /srv/db/snapshots /srv/db/raw /srv/models && chown -R appuser /srv
 USER appuser
 
-EXPOSE 8000 8501
-CMD ["uvicorn", "app.api.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn app.api.main:get_app --factory --host 0.0.0.0 --port ${PORT:-8000}"]

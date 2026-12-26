@@ -11,6 +11,7 @@ import {
 } from "@/lib/college";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { CustomSelect } from "@/components/ui/custom-select";
 import {
   Card,
   CardContent,
@@ -744,7 +745,7 @@ export function PersonnelView({
       {/* ========================================================================= */}
       {/* Registry Directory Card: Header + Filters + Grid */}
       {/* ========================================================================= */}
-      <Card className="border-v-border bg-surface shadow-md overflow-hidden rounded-2xl">
+      <Card className="border-v-border bg-surface shadow-xs rounded-2xl">
         {/* Header and Filter Row */}
         <div className="p-4 border-b border-v-border bg-surface space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -768,7 +769,7 @@ export function PersonnelView({
                 size="sm"
                 onClick={fetchPersons}
                 disabled={isLoading}
-                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-surface-elevated text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
+                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-bg-page text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 shrink-0 ${isLoading ? "animate-spin" : ""}`}
@@ -834,24 +835,18 @@ export function PersonnelView({
               <span className="text-xs font-medium text-text-muted whitespace-nowrap leading-none flex items-center">
                 Degree:
               </span>
-              <div className="relative inline-flex items-center">
-                <select
-                  value={selectedDegree}
-                  onChange={(e) => setSelectedDegree(e.target.value)}
-                  className="appearance-none h-8 pl-3 pr-8 py-0 rounded-xl bg-bg-page border border-v-border text-xs text-text font-medium leading-[30px] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                >
-                  <option value="all">All Degrees</option>
-                  {DEGREE_OPTIONS.map((deg: string) => (
-                    <option key={deg} value={deg}>
-                      {deg}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="w-3.5 h-3.5 text-text-muted absolute right-2.5 pointer-events-none shrink-0"
-                  strokeWidth={1.75}
-                />
-              </div>
+              <CustomSelect
+                value={selectedDegree}
+                onChange={setSelectedDegree}
+                className="min-w-[130px]"
+              >
+                <option value="all">All Degrees</option>
+                {DEGREE_OPTIONS.map((deg: string) => (
+                  <option key={deg} value={deg}>
+                    {deg}
+                  </option>
+                ))}
+              </CustomSelect>
             </div>
 
             {/* Department Filter */}
@@ -859,24 +854,18 @@ export function PersonnelView({
               <span className="text-xs font-medium text-text-muted whitespace-nowrap leading-none flex items-center">
                 Department:
               </span>
-              <div className="relative inline-flex items-center">
-                <select
-                  value={selectedDept}
-                  onChange={(e) => setSelectedDept(e.target.value)}
-                  className="appearance-none h-8 pl-3 pr-8 py-0 rounded-xl bg-bg-page border border-v-border text-xs text-text font-medium leading-[30px] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                >
-                  <option value="all">All Departments</option>
-                  {filterDepts.map((d: string) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="w-3.5 h-3.5 text-text-muted absolute right-2.5 pointer-events-none shrink-0"
-                  strokeWidth={1.75}
-                />
-              </div>
+              <CustomSelect
+                value={selectedDept}
+                onChange={setSelectedDept}
+                className="min-w-[155px]"
+              >
+                <option value="all">All Departments</option>
+                {filterDepts.map((d: string) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </CustomSelect>
             </div>
 
             {/* Academic Year Filter */}
@@ -884,24 +873,18 @@ export function PersonnelView({
               <span className="text-xs font-medium text-text-muted whitespace-nowrap leading-none flex items-center">
                 Year:
               </span>
-              <div className="relative inline-flex items-center">
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(e.target.value)}
-                  className="appearance-none h-8 pl-3 pr-8 py-0 rounded-xl bg-bg-page border border-v-border text-xs text-text font-medium leading-[30px] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                >
-                  <option value="all">All Years</option>
-                  {ACADEMIC_YEARS.map((yr) => (
-                    <option key={yr.value} value={String(yr.value)}>
-                      {yr.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="w-3.5 h-3.5 text-text-muted absolute right-2.5 pointer-events-none shrink-0"
-                  strokeWidth={1.75}
-                />
-              </div>
+              <CustomSelect
+                value={selectedYear}
+                onChange={setSelectedYear}
+                className="min-w-[120px]"
+              >
+                <option value="all">All Years</option>
+                {ACADEMIC_YEARS.map((yr) => (
+                  <option key={yr.value} value={String(yr.value)}>
+                    {yr.label}
+                  </option>
+                ))}
+              </CustomSelect>
             </div>
 
             {/* Count Indicator */}
@@ -1137,46 +1120,36 @@ export function PersonnelView({
                     <label className="text-xs font-semibold text-text">
                       Degree Program *
                     </label>
-                    <div className="relative inline-flex items-center w-full">
-                      <select
-                        value={regDegree}
-                        onChange={(e) => handleRegDegreeChange(e.target.value)}
-                        className="appearance-none w-full h-10 pl-3 pr-8 rounded-xl bg-bg-page border border-v-border text-sm text-text font-medium leading-normal focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                      >
-                        {DEGREE_OPTIONS.map((deg: string) => (
-                          <option key={deg} value={deg}>
-                            {deg}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className="w-4 h-4 text-text-muted absolute right-3 pointer-events-none shrink-0"
-                        strokeWidth={1.75}
-                      />
-                    </div>
+                    <CustomSelect
+                      value={regDegree}
+                      onChange={handleRegDegreeChange}
+                      size="md"
+                      className="w-full"
+                    >
+                      {DEGREE_OPTIONS.map((deg: string) => (
+                        <option key={deg} value={deg}>
+                          {deg}
+                        </option>
+                      ))}
+                    </CustomSelect>
                   </div>
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-text">
                       Department *
                     </label>
-                    <div className="relative inline-flex items-center w-full">
-                      <select
-                        value={regDept}
-                        onChange={(e) => setRegDept(e.target.value)}
-                        className="appearance-none w-full h-10 pl-3 pr-8 rounded-xl bg-bg-page border border-v-border text-sm text-text font-medium leading-normal focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                      >
-                        {getDepartmentsForDegree(regDegree).map((dept: string) => (
-                          <option key={dept} value={dept}>
-                            {dept}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className="w-4 h-4 text-text-muted absolute right-3 pointer-events-none shrink-0"
-                        strokeWidth={1.75}
-                      />
-                    </div>
+                    <CustomSelect
+                      value={regDept}
+                      onChange={setRegDept}
+                      size="md"
+                      className="w-full"
+                    >
+                      {getDepartmentsForDegree(regDegree).map((dept: string) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </CustomSelect>
                   </div>
 
                   {/* Academic Year Selection */}
@@ -1262,20 +1235,20 @@ export function PersonnelView({
 
                   {/* Device Switcher */}
                   {devices.length > 1 && (
-                    <select
+                    <CustomSelect
                       value={selectedDeviceId}
-                      onChange={(e) => {
-                        setSelectedDeviceId(e.target.value);
-                        startLiveEnrollCamera(e.target.value);
+                      onChange={(devId) => {
+                        setSelectedDeviceId(devId);
+                        startLiveEnrollCamera(devId);
                       }}
-                      className="h-8 px-2.5 rounded-lg bg-surface border border-v-border text-xs text-text cursor-pointer"
+                      className="min-w-[170px]"
                     >
                       {devices.map((d, i) => (
                         <option key={d.deviceId} value={d.deviceId}>
                           {d.label || `Camera ${i + 1}`}
                         </option>
                       ))}
-                    </select>
+                    </CustomSelect>
                   )}
                 </div>
 

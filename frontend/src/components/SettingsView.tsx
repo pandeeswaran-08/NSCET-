@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useState, useMemo } from "react";
 import { toast } from "sonner";
 import {
   SlidersHorizontal,
@@ -8,28 +8,24 @@ import {
   ShieldCheck,
   RotateCcw,
   Save,
-  Check,
   AlertTriangle,
-  Plus,
   Trash2,
   RefreshCw,
   Eye,
   EyeOff,
   KeyRound,
   Sparkles,
-  Info,
-  CheckCircle2,
   Camera,
-  Activity,
-  Layers,
-  ArrowRight,
   UserCheck,
-  Cpu,
+  Copy,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CustomSelect } from "@/components/ui/custom-select";
 import { Badge } from "@/components/ui/badge";
-import { api, getKioskToken, setKioskToken, HealthStatus, UserInfo } from "@/lib/api";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api, getKioskToken, setKioskToken } from "@/lib/api";
 
 type Cam = { id: string; name: string; url: string; mode: string };
 type State = { v: Record<string, number | string>; cams: Cam[] };
@@ -61,6 +57,7 @@ const DEFAULTS: State["v"] = {
 const SECTIONS: {
   id: string;
   title: string;
+  shortTitle: string;
   blurb: string;
   icon: React.ElementType;
   fields?: F[];
@@ -68,7 +65,8 @@ const SECTIONS: {
   {
     id: "recognition",
     title: "Recognition Strictness",
-    blurb: "Tune mathematical cosine similarity thresholds for ArcFace 512-D identity matching.",
+    shortTitle: "Recognition",
+    blurb: "Tune cosine similarity thresholds for ArcFace 512-D identity matching.",
     icon: SlidersHorizontal,
     fields: [
       {
@@ -79,10 +77,10 @@ const SECTIONS: {
         max: 0.7,
         step: 0.01,
         rec: [0.42, 0.52],
-        help: "Cosine similarity required to authenticate a student. Higher means fewer false positives, but requires better lighting.",
+        help: "Cosine similarity required to verify a face. Higher reduces false matches but needs cleaner lighting.",
         warn: [
-          "Low threshold: Different students might mistakenly match as the same identity.",
-          "High threshold: Enrolled students may fail verification in low ambient lighting.",
+          "Low threshold: Different individuals may match as the same identity.",
+          "High threshold: Enrolled faces may fail verification in dim lighting.",
         ],
       },
       {
@@ -93,10 +91,10 @@ const SECTIONS: {
         max: 0.8,
         step: 0.01,
         rec: [0.6, 0.7],
-        help: "Prevents the same student face from being enrolled twice under duplicate register numbers.",
+        help: "Prevents the same person from being enrolled twice under different ID codes.",
         warn: [
-          "Low limit: Legitimate new students might be falsely flagged as existing duplicates.",
-          "High limit: Accidental duplicate registrations could bypass safety checks.",
+          "Low limit: New enrollees may be falsely flagged as duplicates.",
+          "High limit: Accidental duplicate registrations may slip through.",
         ],
       },
       {
@@ -106,28 +104,29 @@ const SECTIONS: {
         min: 1,
         max: 10,
         unit: "frames",
-        help: "Number of consecutive video frames the face vector must match before attendance is confirmed.",
+        help: "Consecutive video frames required to match before logging attendance.",
       },
     ],
   },
   {
     id: "attendance",
     title: "Attendance Rules & Timers",
-    blurb: "Define automated check-in cutoffs, cooldown windows, and dual-direction auto logic.",
+    shortTitle: "Rules & Timers",
+    blurb: "Configure arrival cutoffs, repeat-scan cooldowns, and auto check-in/out gaps.",
     icon: Clock,
     fields: [
       {
         k: "late_cutoff",
         label: "Late Arrival Cutoff Time",
         kind: "text",
-        help: "Daily check-ins logged after this institutional time (HH:MM in 24-hr format) are automatically tagged Late.",
+        help: "Check-ins logged after this 24-hr institutional time (HH:MM) are flagged Late.",
       },
       {
         k: "default_mode",
         label: "Default Camera Operating Mode",
         kind: "select",
         opts: ["auto", "check_in", "check_out"],
-        help: "Auto logs morning arrival as Check-In and afternoon departure as Check-Out automatically.",
+        help: "Auto treats morning arrival as Check-In and afternoon exit as Check-Out.",
       },
       {
         k: "attendance_cooldown_s",
@@ -136,7 +135,7 @@ const SECTIONS: {
         min: 30,
         max: 1800,
         unit: "seconds",
-        help: "Time buffer before the same student can trigger another attendance event while near the camera.",
+        help: "Cooldown window before the same person can trigger another attendance log.",
       },
       {
         k: "min_checkout_gap_min",
@@ -145,33 +144,71 @@ const SECTIONS: {
         min: 10,
         max: 480,
         unit: "minutes",
-        help: "In Auto mode, departures sighted earlier than this duration after morning check-in are safely ignored.",
+        help: "In Auto mode, early departures within this gap after check-in are ignored.",
       },
     ],
   },
   {
     id: "cameras",
     title: "Connected Video Sources",
-    blurb: "Manage local USB webcams, high-speed kiosk sensors, and campus RTSP IP surveillance feeds.",
+    shortTitle: "Video Sources",
+    blurb: "Manage USB webcams and RTSP IP camera endpoints for the backend worker.",
     icon: Video,
   },
   {
     id: "gallery",
     title: "Face Vector Gallery",
-    blurb: "In-memory FAISS / HNSW normalized ArcFace vector representations and real-time rebuild.",
+    shortTitle: "Vector Gallery",
+    blurb: "Synchronize in-memory ArcFace 512-D embeddings with the encrypted database.",
     icon: Database,
   },
   {
     id: "access",
     title: "Access & Credentials",
-    blurb: "Kiosk client access secret, institutional authentication status, and security protocols.",
+    shortTitle: "Access",
+    blurb: "Kiosk terminal token, active operator session, and authentication status.",
     icon: ShieldCheck,
   },
 ];
 
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function validateSettings(state: State): string[] {
+  const errors: string[] = [];
+  const mt = Number(state.v.match_threshold);
+  const dt = Number(state.v.duplicate_threshold);
+  const cf = Number(state.v.confirm_frames);
+  const cd = Number(state.v.attendance_cooldown_s);
+  const gap = Number(state.v.min_checkout_gap_min);
+  const cutoff = String(state.v.late_cutoff ?? "").trim();
+
+  if (Number.isNaN(mt) || mt < 0.2 || mt > 0.9) {
+    errors.push("Match threshold must be between 0.20 and 0.90.");
+  }
+  if (Number.isNaN(dt) || dt < 0.3 || dt > 0.95) {
+    errors.push("Duplicate threshold must be between 0.30 and 0.95.");
+  }
+  if (!Number.isInteger(cf) || cf < 1 || cf > 30) {
+    errors.push("Confirm frames must be a whole number from 1 to 30.");
+  }
+  if (Number.isNaN(cd) || cd < 10 || cd > 3600) {
+    errors.push("Cooldown must be between 10 and 3600 seconds.");
+  }
+  if (Number.isNaN(gap) || gap < 5 || gap > 720) {
+    errors.push("Minimum check-out gap must be between 5 and 720 minutes.");
+  }
+  if (!TIME_RE.test(cutoff)) {
+    errors.push("Late arrival cutoff must be in 24-hour HH:MM format (e.g. 09:15).");
+  }
+  state.cams.forEach((c, idx) => {
+    if (!c.url.trim()) errors.push(`Camera #${idx + 1} source URL cannot be empty.`);
+  });
+  return errors;
+}
+
 const inputClass =
   "h-9 rounded-xl border border-v-border bg-bg-page px-3 text-[13px] text-text outline-none " +
-  "focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all disabled:opacity-50";
+  "hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary-soft transition-all disabled:opacity-50";
 
 function SettingRow({
   f,
@@ -189,26 +226,36 @@ function SettingRow({
     f.rec && f.warn ? (n < f.rec[0] ? f.warn[0] : n > f.rec[1] ? f.warn[1] : "") : "";
   const isRecommended = f.rec ? n >= f.rec[0] && n <= f.rec[1] : true;
 
+  // Percentage range for the shaded recommended band on slider track
+  const recLeftPct =
+    f.kind === "range" && f.rec && f.min !== undefined && f.max !== undefined
+      ? ((f.rec[0] - f.min) / (f.max - f.min)) * 100
+      : 0;
+  const recWidthPct =
+    f.kind === "range" && f.rec && f.min !== undefined && f.max !== undefined
+      ? ((f.rec[1] - f.rec[0]) / (f.max - f.min)) * 100
+      : 0;
+
   return (
-    <div className="flex flex-col gap-3 py-5 border-b border-v-border/70 last:border-b-0 sm:flex-row sm:items-start sm:justify-between sm:gap-8">
-      <div className="max-w-lg space-y-1.5">
-        <div className="flex items-center gap-2">
-          <span className="text-[14px] font-semibold text-text">{f.label}</span>
+    <div className="flex flex-col gap-3 py-4.5 border-b border-v-border/70 last:border-b-0 sm:flex-row sm:items-start sm:justify-between sm:gap-8">
+      <div className="max-w-lg space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[13.5px] font-semibold text-text">{f.label}</span>
           {f.rec && (
             <span
-              className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-medium ${
+              className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-semibold ${
                 isRecommended
-                  ? "bg-primary/10 text-primary border border-primary/20"
-                  : "bg-warning/15 text-warning-text border border-warning/30"
+                  ? "bg-primary-soft text-primary border border-primary/20"
+                  : "bg-warning-soft text-warning-text border border-warning/30"
               }`}
             >
-              {isRecommended ? "Recommended range" : "Out of suggested bounds"}
+              {isRecommended ? "Recommended" : "Custom"}
             </span>
           )}
         </div>
-        <p className="text-[12px] text-text-muted leading-relaxed">{f.help}</p>
+        <p className="text-xs text-text-muted leading-relaxed">{f.help}</p>
         {warn && (
-          <div className="mt-2.5 flex items-start gap-2 rounded-xl bg-warning/10 border border-warning/25 p-2.5 text-warning-text text-[11px]">
+          <div className="mt-2 flex items-start gap-2 rounded-xl bg-warning-soft border border-warning/25 p-2.5 text-warning-text text-[11px]">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>{warn}</span>
           </div>
@@ -217,28 +264,36 @@ function SettingRow({
 
       <div className="shrink-0 flex items-center">
         {f.kind === "range" && (
-          <div className="w-72 space-y-2">
+          <div className="w-full sm:w-72 space-y-2">
             <div className="flex items-center gap-3">
-              <input
-                type="range"
-                min={f.min}
-                max={f.max}
-                step={f.step}
-                value={n}
-                disabled={disabled}
-                onChange={(e) => set(Number(e.target.value))}
-                className="flex-1 accent-primary h-1.5 bg-bg-page rounded-lg cursor-pointer"
-              />
-              <span className="font-mono text-xs font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-1 rounded-lg tabular-nums min-w-[52px] text-center">
+              <div className="relative flex-1 flex items-center">
+                {f.rec && (
+                  <div
+                    className="absolute h-2 rounded-full bg-primary/20 pointer-events-none"
+                    style={{ left: `${recLeftPct}%`, width: `${recWidthPct}%` }}
+                  />
+                )}
+                <input
+                  type="range"
+                  min={f.min}
+                  max={f.max}
+                  step={f.step}
+                  value={n}
+                  disabled={disabled}
+                  onChange={(e) => set(Number(e.target.value))}
+                  className="relative z-10 w-full accent-primary h-1.5 bg-transparent rounded-lg cursor-pointer"
+                />
+              </div>
+              <span className="font-mono text-xs font-bold text-primary bg-primary-soft border border-primary/25 px-2.5 py-1 rounded-lg tabular-nums min-w-[54px] text-center">
                 {n.toFixed(2)}
               </span>
             </div>
-            <div className="flex justify-between text-[11px] text-text-muted">
-              <span>Min: {f.min}</span>
-              <span className="font-medium text-text">
-                Recommended: {f.rec![0]} – {f.rec![1]}
+            <div className="flex justify-between font-mono text-[10px] text-text-muted">
+              <span>{f.min}</span>
+              <span className="text-primary font-semibold">
+                ideal {f.rec![0]}–{f.rec![1]}
               </span>
-              <span>Max: {f.max}</span>
+              <span>{f.max}</span>
             </div>
           </div>
         )}
@@ -252,40 +307,38 @@ function SettingRow({
               value={n}
               disabled={disabled}
               onChange={(e) => set(Number(e.target.value))}
-              className={`${inputClass} w-28 text-right font-mono font-semibold`}
+              className={`${inputClass} w-24 text-right font-mono font-semibold`}
             />
-            <span className="text-xs font-medium text-text-muted bg-bg-page border border-v-border px-2.5 py-1.5 rounded-lg">
+            <span className="text-[11px] font-mono text-text-muted bg-bg-page border border-v-border px-2.5 py-1.5 rounded-lg">
               {f.unit}
             </span>
           </div>
         )}
 
         {f.kind === "text" && (
-          <div className="relative">
-            <input
-              type="text"
-              value={value}
-              placeholder="09:15"
-              disabled={disabled}
-              onChange={(e) => set(e.target.value)}
-              className={`${inputClass} w-32 font-mono text-center font-bold tracking-wider`}
-            />
-          </div>
+          <input
+            type="text"
+            value={value}
+            placeholder="09:15"
+            disabled={disabled}
+            onChange={(e) => set(e.target.value)}
+            className={`${inputClass} w-28 font-mono text-center font-bold tracking-wider`}
+          />
         )}
 
         {f.kind === "select" && (
-          <select
-            value={value}
+          <CustomSelect
+            value={String(value)}
             disabled={disabled}
-            onChange={(e) => set(e.target.value)}
-            className={`${inputClass} min-w-[140px] font-medium capitalize cursor-pointer`}
+            onChange={set}
+            className="min-w-[180px]"
           >
             {f.opts!.map((o) => (
               <option key={o} value={o}>
                 {o === "auto" ? "Automatic (In/Out)" : o === "check_in" ? "Check-In Only" : "Check-Out Only"}
               </option>
             ))}
-          </select>
+          </CustomSelect>
         )}
       </div>
     </div>
@@ -306,38 +359,25 @@ function CamerasSection({
 
   const addPreset = (type: "usb" | "rtsp") => {
     const id = `cam-${Date.now()}`;
-    if (type === "usb") {
-      set([
-        ...cams,
-        {
-          id,
-          name: `Kiosk USB Camera ${cams.length + 1}`,
-          url: "0",
-          mode: "auto",
-        },
-      ]);
-    } else {
-      set([
-        ...cams,
-        {
-          id,
-          name: `Campus Gate ${cams.length + 1}`,
-          url: "rtsp://admin:nscet2026@192.168.1.100:554/live/ch0",
-          mode: "check_in",
-        },
-      ]);
-    }
+    set([
+      ...cams,
+      type === "usb"
+        ? { id, name: `Kiosk USB Camera ${cams.length + 1}`, url: "0", mode: "auto" }
+        : {
+            id,
+            name: `Campus Gate ${cams.length + 1}`,
+            url: "rtsp://admin:password@192.168.1.100:554/live/ch0",
+            mode: "check_in",
+          },
+    ]);
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-v-border">
-        <div>
-          <h3 className="text-sm font-semibold text-text">Configured Stream Endpoints</h3>
-          <p className="text-xs text-text-muted mt-0.5">
-            Active camera feeds analyzed by the YOLO11 + ArcFace edge worker.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-v-border/70">
+        <p className="text-xs text-text-muted">
+          Configured backend worker feeds (<strong className="text-text">{cams.length}</strong> total)
+        </p>
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -345,10 +385,10 @@ function CamerasSection({
             size="sm"
             disabled={disabled}
             onClick={() => addPreset("usb")}
-            className="text-xs border-v-border hover:bg-bg-page flex items-center gap-1.5"
+            className="h-8 text-xs border-v-border bg-surface hover:bg-bg-page rounded-xl gap-1.5 cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5 text-primary" />
-            + Add USB Webcam
+            Add USB
           </Button>
           <Button
             type="button"
@@ -356,20 +396,20 @@ function CamerasSection({
             size="sm"
             disabled={disabled}
             onClick={() => addPreset("rtsp")}
-            className="text-xs border-v-border hover:bg-bg-page flex items-center gap-1.5"
+            className="h-8 text-xs border-v-border bg-surface hover:bg-bg-page rounded-xl gap-1.5 cursor-pointer"
           >
             <Video className="w-3.5 h-3.5 text-primary" />
-            + Add RTSP Feed
+            Add RTSP
           </Button>
         </div>
       </div>
 
       {cams.length === 0 ? (
         <div className="p-8 text-center rounded-2xl border border-dashed border-v-border bg-bg-page/50">
-          <Video className="w-8 h-8 text-text-muted mx-auto mb-2 opacity-50" />
-          <p className="text-sm font-medium text-text">No cameras configured</p>
+          <Video className="w-7 h-7 text-text-faint mx-auto mb-2" />
+          <p className="text-sm font-semibold text-text">No worker cameras configured</p>
           <p className="text-xs text-text-muted mt-1 max-w-sm mx-auto">
-            Click above to add a local USB webcam (device 0) or an institutional RTSP camera stream.
+            Add a USB webcam (`0`) or an RTSP stream URI to enable continuous gate ingestion.
           </p>
         </div>
       ) : (
@@ -377,15 +417,15 @@ function CamerasSection({
           {cams.map((c, idx) => (
             <div
               key={c.id}
-              className="p-4 rounded-xl border border-v-border bg-surface hover:border-primary/40 transition-all shadow-xs space-y-3"
+              className="p-4 rounded-xl border border-v-border bg-bg-page/40 hover:border-primary/40 transition-colors space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                  <span className="font-mono text-xs font-bold text-text-muted uppercase">
+                  <span className="font-mono text-xs font-bold text-text uppercase">
                     Feed #{idx + 1}
                   </span>
-                  <Badge variant="outline" className="text-[10px] uppercase font-mono border-v-border">
+                  <Badge variant="outline" className="text-[10px] font-mono border-v-border bg-surface">
                     {c.id}
                   </Badge>
                 </div>
@@ -393,54 +433,55 @@ function CamerasSection({
                   type="button"
                   disabled={disabled}
                   onClick={() => set(cams.filter((x) => x.id !== c.id))}
-                  className="p-1 text-danger hover:bg-danger/10 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                  className="p-1.5 text-text-muted hover:text-danger hover:bg-danger-soft rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                   title="Remove camera"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_2.5fr_1.2fr] gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-[1.4fr_2.4fr_1.2fr] gap-3">
                 <div>
-                  <label className="text-[11px] font-medium text-text-muted block mb-1">
-                    Camera Label
+                  <label className="text-[10px] font-mono font-semibold uppercase text-text-muted block mb-1">
+                    Label
                   </label>
                   <input
-                    className={`${inputClass} w-full font-medium`}
+                    className={`${inputClass} w-full bg-surface font-medium`}
                     value={c.name}
-                    placeholder="e.g. Main Entrance Kiosk"
+                    placeholder="e.g. Main Entrance"
                     disabled={disabled}
                     onChange={(e) => edit(c.id, { name: e.target.value })}
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-text-muted block mb-1">
-                    Stream Source (RTSP URI or 0 for USB)
+                  <label className="text-[10px] font-mono font-semibold uppercase text-text-muted block mb-1">
+                    Source (RTSP URI or 0)
                   </label>
                   <input
-                    className={`${inputClass} w-full font-mono text-xs`}
+                    className={`${inputClass} w-full bg-surface font-mono text-xs`}
                     value={c.url}
-                    placeholder="0 or rtsp://username:password@ip:port/stream"
+                    placeholder="0 or rtsp://user:pass@ip:554/stream"
                     disabled={disabled}
                     onChange={(e) => edit(c.id, { url: e.target.value })}
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-text-muted block mb-1">
-                    Operating Mode
+                  <label className="text-[10px] font-mono font-semibold uppercase text-text-muted block mb-1">
+                    Mode
                   </label>
-                  <select
-                    className={`${inputClass} w-full capitalize cursor-pointer`}
-                    value={c.mode}
+                  <CustomSelect
+                    className="w-full"
+                    size="md"
+                    value={String(c.mode)}
                     disabled={disabled}
-                    onChange={(e) => edit(c.id, { mode: e.target.value })}
+                    onChange={(v) => edit(c.id, { mode: v })}
                   >
                     <option value="auto">Auto (In / Out)</option>
                     <option value="check_in">Check-In Only</option>
                     <option value="check_out">Check-Out Only</option>
-                  </select>
+                  </CustomSelect>
                 </div>
               </div>
             </div>
@@ -476,96 +517,89 @@ function GallerySection({ disabled }: { disabled: boolean }) {
         setStatus("done");
         setLastRebuilt(new Date());
         loadStats();
-        toast.success(`Face vector gallery rebuilt: ${body.gallery_size ?? 0} vectors synchronized`);
+        toast.success(`Gallery rebuilt: ${body.gallery_size ?? 0} vectors synced`);
       } else {
         setStatus("error");
-        toast.error("Gallery rebuild failed on backend server.");
+        toast.error("Gallery rebuild failed on backend.");
       }
     } catch {
       setStatus("error");
-      toast.error("Failed to connect to backend service.");
+      toast.error("Failed to reach backend service.");
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="rounded-2xl border border-v-border bg-bg-page p-5 shadow-xs flex items-center justify-between">
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="rounded-xl border border-v-border bg-bg-page/60 p-4 flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-bold text-text-muted tracking-wider uppercase">
-              Enrolled Identities
-            </span>
+            <span className="t-eyebrow text-text-muted">Enrolled Identities</span>
             <div className="text-3xl font-extrabold text-text tabular-nums mt-1">
               {healthData.persons ?? "—"}
             </div>
-            <p className="text-[11px] text-text-muted mt-1">Active student & faculty profiles</p>
+            <p className="text-[11px] text-text-muted mt-0.5">Active database profiles</p>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center">
-            <UserCheck className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-xl bg-primary-soft border border-primary/20 text-primary flex items-center justify-center">
+            <UserCheck className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="rounded-2xl border border-v-border bg-bg-page p-5 shadow-xs flex items-center justify-between">
+        <div className="rounded-xl border border-v-border bg-bg-page/60 p-4 flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-bold text-text-muted tracking-wider uppercase">
-              Face Embedding Vectors
-            </span>
-            <div className="text-3xl font-extrabold text-text tabular-nums mt-1">
+            <span className="t-eyebrow text-text-muted">Embedding Vectors</span>
+            <div className="text-3xl font-extrabold text-primary tabular-nums mt-1">
               {healthData.gallery_size ?? "—"}
             </div>
-            <p className="text-[11px] text-text-muted mt-1">512-D ArcFace float vectors in RAM</p>
+            <p className="text-[11px] text-text-muted mt-0.5">512-D ArcFace RAM index</p>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center">
-            <Sparkles className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-xl bg-primary-soft border border-primary/20 text-primary flex items-center justify-center">
+            <Sparkles className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-v-border bg-surface p-5 space-y-4">
-        <div className="flex items-start justify-between gap-4">
+      <div className="rounded-xl border border-v-border bg-bg-page/40 p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h4 className="text-sm font-semibold text-text">Hot-Reload Biometric Gallery</h4>
-            <p className="text-xs text-text-muted mt-1 leading-relaxed max-w-lg">
-              Synchronizes in-memory FAISS / numpy vector indexes from the encrypted database.
-              Use this after bulk student enrollments or profile edits. Does not interrupt live streams or require restarting the backend.
+            <h4 className="text-sm font-semibold text-text">Hot-Reload Biometric Index</h4>
+            <p className="text-xs text-text-muted mt-0.5 max-w-md">
+              Rebuilds in-memory vectors from the database without restarting the server or interrupting streams.
             </p>
           </div>
           <Button
             type="button"
             disabled={disabled || status === "busy"}
             onClick={handleRebuild}
-            className="bg-primary hover:bg-primary-hover text-white text-xs px-4 py-2 rounded-xl flex items-center gap-2 cursor-pointer shadow-sm shrink-0"
+            className="h-9 bg-primary hover:bg-primary-600 text-white text-xs px-4 rounded-xl flex items-center gap-2 cursor-pointer shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${status === "busy" ? "animate-spin" : ""}`} />
-            {status === "busy" ? "Rebuilding Index..." : "Rebuild Face Gallery"}
+            {status === "busy" ? "Rebuilding..." : "Rebuild Gallery"}
           </Button>
         </div>
 
-        <div className="pt-2 border-t border-v-border/60 flex items-center justify-between text-xs text-text-muted">
+        <div className="pt-2.5 border-t border-v-border/70 flex items-center justify-between text-xs text-text-muted">
           <div className="flex items-center gap-2">
             <span
               className={`w-2 h-2 rounded-full ${
                 status === "done"
                   ? "bg-primary"
                   : status === "error"
-                  ? "bg-danger"
-                  : "bg-primary/50"
+                    ? "bg-danger"
+                    : "bg-primary/50"
               }`}
             />
             <span>
               {status === "done"
-                ? "Gallery successfully synchronized with database."
+                ? "Index synchronized with database."
                 : status === "error"
-                ? "Rebuild failed. Check backend server logs."
-                : status === "busy"
-                ? "Calculating ArcFace centroids and rebuilding index..."
-                : "Vector gallery is active and ready."}
+                  ? "Rebuild failed — check backend logs."
+                  : status === "busy"
+                    ? "Rebuilding ArcFace vectors..."
+                    : "Vector gallery ready."}
             </span>
           </div>
           {lastRebuilt && (
-            <span className="font-mono text-[11px]">
-              Last synced: {lastRebuilt.toLocaleTimeString()}
-            </span>
+            <span className="font-mono text-[11px]">{lastRebuilt.toLocaleTimeString()}</span>
           )}
         </div>
       </div>
@@ -576,73 +610,88 @@ function GallerySection({ disabled }: { disabled: boolean }) {
 function AccessSection({ disabled }: { disabled: boolean }) {
   const [tokenInput, setTokenInput] = useState(getKioskToken());
   const [showToken, setShowToken] = useState(false);
+  const [copied, setCopied] = useState(false);
   const currentUser = api.getCurrentUser();
 
   const handleSaveToken = (e: React.FormEvent) => {
     e.preventDefault();
     setKioskToken(tokenInput.trim());
-    toast.success("Kiosk access token saved to local storage");
+    toast.success("Kiosk access token saved");
+  };
+
+  const copyToken = () => {
+    void navigator.clipboard.writeText(tokenInput);
+    setCopied(true);
+    toast.success("Token copied");
+    setTimeout(() => setCopied(false), 1500);
   };
 
   return (
-    <div className="space-y-6">
-      {/* Current Session Card */}
-      <div className="rounded-2xl border border-v-border bg-bg-page p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-sm">
-              {currentUser?.full_name ? currentUser.full_name[0].toUpperCase() : "G"}
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-text">
-                {currentUser?.full_name || "Guest Access"}
-              </h4>
-              <p className="text-xs text-text-muted">{currentUser?.email || "Local Workstation"}</p>
-            </div>
+    <div className="space-y-4">
+      <div className="rounded-xl border border-v-border bg-bg-page/60 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-sm">
+            {currentUser?.full_name ? currentUser.full_name[0].toUpperCase() : "G"}
           </div>
-          <Badge
-            variant="outline"
-            className="capitalize font-mono text-[11px] border-primary/30 text-primary bg-primary/10"
-          >
-            Role: {currentUser?.role || "Faculty / Operator"}
-          </Badge>
+          <div>
+            <h4 className="text-sm font-bold text-text">
+              {currentUser?.full_name || "Guest Operator"}
+            </h4>
+            <p className="text-xs text-text-muted">{currentUser?.email || "Local Workstation"}</p>
+          </div>
         </div>
+        <Badge
+          variant="outline"
+          className="capitalize font-mono text-[11px] border-primary/25 text-primary bg-primary-soft"
+        >
+          {currentUser?.role || "Operator"}
+        </Badge>
       </div>
 
-      {/* Kiosk Secret Key */}
-      <div className="rounded-2xl border border-v-border bg-surface p-5 space-y-4">
+      <div className="rounded-xl border border-v-border bg-bg-page/40 p-4 space-y-3">
         <div>
           <h4 className="text-sm font-semibold text-text flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-primary" />
             Kiosk Terminal Secret Token
           </h4>
-          <p className="text-xs text-text-muted mt-1 leading-relaxed">
-            Shared secret key utilized by unmanned tablets and kiosk browsers to authenticate real-time camera recognition.
+          <p className="text-xs text-text-muted mt-0.5">
+            Shared token used by unmanned kiosk browsers to authenticate live face recognition.
           </p>
         </div>
 
-        <form onSubmit={handleSaveToken} className="flex flex-col sm:flex-row gap-3">
+        <form onSubmit={handleSaveToken} className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
             <input
               type={showToken ? "text" : "password"}
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
               disabled={disabled}
-              className={`${inputClass} w-full pr-10 font-mono text-xs`}
-              placeholder="Enter kiosk authentication token"
+              className={`${inputClass} w-full bg-surface pr-16 font-mono text-xs`}
+              placeholder="Enter kiosk token"
             />
-            <button
-              type="button"
-              onClick={() => setShowToken(!showToken)}
-              className="absolute right-2.5 top-2 text-text-muted hover:text-text cursor-pointer"
-            >
-              {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={copyToken}
+                className="p-1 text-text-muted hover:text-primary cursor-pointer"
+                title="Copy token"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-primary" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowToken(!showToken)}
+                className="p-1 text-text-muted hover:text-text cursor-pointer"
+                title={showToken ? "Hide token" : "Show token"}
+              >
+                {showToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
           <Button
             type="submit"
             disabled={disabled}
-            className="bg-primary hover:bg-primary-hover text-white text-xs px-4 py-2 rounded-xl shrink-0"
+            className="h-9 bg-primary hover:bg-primary-600 text-white text-xs px-4 rounded-xl cursor-pointer shrink-0"
           >
             Update Token
           </Button>
@@ -657,59 +706,114 @@ export function SettingsView({ readOnly = false }: { readOnly?: boolean }) {
   const [saved, setSaved] = useState<State>({ v: DEFAULTS, cams: [] });
   const [draft, setDraft] = useState<State>(saved);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
+  const loadSettings = useCallback(() => {
     setIsLoading(true);
+    setLoadError(null);
     fetch("/api/settings")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((s) => {
-        if (!s) return;
         const { cameras = [], ...v } = s;
         const next = { v: { ...DEFAULTS, ...v }, cams: cameras };
         setSaved(next);
         setDraft(next);
       })
-      .catch(() => {})
+      .catch((err) => {
+        setLoadError(err?.message || "Could not load settings from backend.");
+      })
       .finally(() => setIsLoading(false));
   }, []);
 
+  useEffect(() => {
+    loadSettings();
+  }, [loadSettings]);
+
   const sec = useMemo(() => SECTIONS.find((s) => s.id === tab) || SECTIONS[0], [tab]);
-  const dirty = useMemo(
-    () => JSON.stringify(saved) !== JSON.stringify(draft),
-    [saved, draft]
-  );
+  const dirty = useMemo(() => JSON.stringify(saved) !== JSON.stringify(draft), [saved, draft]);
+  const validationErrors = useMemo(() => validateSettings(draft), [draft]);
+
+  // Warn before closing/refreshing tab with unsaved changes
+  useEffect(() => {
+    if (!dirty || readOnly) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty, readOnly]);
+
+  // Track which sections have unsaved edits for tab indicator dots
+  const dirtyBySection = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    SECTIONS.forEach((s) => {
+      if (s.fields) {
+        map[s.id] = s.fields.some((f) => saved.v[f.k] !== draft.v[f.k]);
+      } else if (s.id === "cameras") {
+        map[s.id] = JSON.stringify(saved.cams) !== JSON.stringify(draft.cams);
+      }
+    });
+    return map;
+  }, [saved, draft]);
 
   const setV = (k: string) => (x: number | string) => {
     setDraft((d) => ({ ...d, v: { ...d.v, [k]: x } }));
     setStatus("idle");
   };
 
-  const save = async () => {
+  const save = useCallback(async () => {
+    if (validationErrors.length > 0) {
+      toast.error(validationErrors[0]);
+      setStatus("error");
+      return;
+    }
     setStatus("saving");
     try {
-      const ok = await fetch("/api/settings", {
+      const res = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...draft.v, cameras: draft.cams }),
-      })
-        .then((r) => r.ok)
-        .catch(() => false);
+      });
 
-      if (ok) {
+      if (res.ok) {
         setSaved(draft);
         setStatus("saved");
-        toast.success("Settings saved successfully!");
-        setTimeout(() => setStatus("idle"), 3000);
+        toast.success("Settings saved and applied!");
+        setTimeout(() => setStatus("idle"), 2500);
       } else {
+        let msg = "Failed to save settings.";
+        try {
+          const body = await res.json();
+          if (body?.detail) msg = String(body.detail);
+        } catch {
+          // ignore parse error
+        }
         setStatus("error");
-        toast.error("Failed to save settings to server.");
+        toast.error(msg);
       }
     } catch {
       setStatus("error");
       toast.error("Network error while saving settings.");
     }
-  };
+  }, [draft, validationErrors]);
+
+  // Ctrl+S / Cmd+S shortcut to save unsaved settings
+  useEffect(() => {
+    if (!dirty || readOnly) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void save();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dirty, readOnly, save]);
 
   const resetSection = () => {
     if (!sec.fields) return;
@@ -720,143 +824,200 @@ export function SettingsView({ readOnly = false }: { readOnly?: boolean }) {
         ...Object.fromEntries(sec.fields!.map((f) => [f.k, DEFAULTS[f.k]])),
       },
     }));
-    toast.info(`Reset ${sec.title} fields to default values.`);
+    toast.info(`Reset ${sec.shortTitle} to default values.`);
   };
 
   return (
-    <div className="space-y-6 pb-24">
-      {/* Top Banner & Institutional Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 rounded-2xl border border-v-border bg-surface shadow-xs">
-        <div>
-          <div className="vantage-eyebrow text-primary">
-            <span className="inline-block w-2.5 h-[1.5px] bg-primary rounded-full" />
-            <span>NSCET ATTENDANCE CORE</span>
-          </div>
-          <h2 className="text-xl font-bold text-text mt-1">System Configuration & Parameters</h2>
-          <p className="text-xs text-text-muted mt-0.5">
-            Configure ArcFace thresholds, automated attendance triggers, cameras, and vector gallery.
-          </p>
+    <div className="space-y-4 pb-16">
+      {/* Compact Status Strip */}
+      <Card className="border-v-border bg-surface shadow-xs rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-text-muted">
+          <span>
+            Match: <strong className="text-primary">{Number(draft.v.match_threshold).toFixed(2)}</strong>
+          </span>
+          <span className="w-px h-3.5 bg-v-border" />
+          <span>
+            Cooldown: <strong className="text-text">{draft.v.attendance_cooldown_s}s</strong>
+          </span>
+          <span className="w-px h-3.5 bg-v-border" />
+          <span>
+            Cutoff: <strong className="text-text">{draft.v.late_cutoff}</strong>
+          </span>
+          <span className="w-px h-3.5 bg-v-border hidden sm:block" />
+          <span className="hidden sm:inline">
+            Cameras: <strong className="text-text">{draft.cams.length}</strong>
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <Badge
-            variant="outline"
-            className="bg-primary/10 border-primary/20 text-primary text-xs font-mono py-1 px-2.5"
-          >
-            ArcFace + YOLO11s Active
-          </Badge>
+          <span className="vantage-pill bg-primary-soft text-primary">
+            ArcFace + YOLO11s
+          </span>
           {readOnly && (
-            <Badge variant="outline" className="border-warning/30 text-warning-text bg-warning/10 text-xs">
+            <span className="vantage-pill bg-warning-soft text-warning-text">
               View Only
-            </Badge>
+            </span>
           )}
         </div>
-      </div>
+      </Card>
 
-      {/* Main Grid: Left Nav + Right Configuration Card */}
-      <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-6 items-start">
-        {/* Navigation Sidebar */}
-        <nav aria-label="Settings sections" className="flex md:flex-col gap-1.5 overflow-x-auto pb-2 md:pb-0">
+      {/* Load Error Banner */}
+      {loadError && (
+        <div className="p-3.5 rounded-2xl border border-danger/30 bg-danger-soft text-danger-text text-xs flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            Could not load settings from server ({loadError}). Showing defaults.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={loadSettings}
+            className="h-7 text-xs border-danger/30 bg-surface text-danger-text cursor-pointer"
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Validation Summary Banner */}
+      {validationErrors.length > 0 && !readOnly && (
+        <div className="p-3.5 rounded-2xl border border-warning/35 bg-warning-soft text-warning-text text-xs flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            {validationErrors.map((err) => (
+              <p key={err}>{err}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Main Grid: Section Nav + Content Card */}
+      <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-5 items-start">
+        <nav
+          aria-label="Settings sections"
+          className="flex md:flex-col gap-1 overflow-x-auto pb-1 md:pb-0 md:sticky md:top-20"
+        >
           {SECTIONS.map((s) => {
             const Icon = s.icon;
             const active = tab === s.id;
+            const hasDirty = Boolean(dirtyBySection[s.id]);
             return (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setTab(s.id)}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                   active
                     ? "bg-primary text-white shadow-xs"
-                    : "text-text-muted hover:text-text hover:bg-surface border border-transparent"
+                    : "text-text-muted hover:text-text hover:bg-surface border border-transparent hover:border-v-border"
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? "text-white" : "text-text-muted"}`} />
-                <span>{s.title}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? "text-white" : "text-text-muted"}`} />
+                  <span className="truncate">{s.shortTitle}</span>
+                </span>
+                {hasDirty && (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${active ? "bg-white" : "bg-warning"}`}
+                    title="Unsaved changes"
+                  />
+                )}
               </button>
             );
           })}
         </nav>
 
-        {/* Active Section Content Card */}
         <Card className="border-v-border bg-surface shadow-xs rounded-2xl">
-          <CardHeader className="p-6 border-b border-v-border/70 flex flex-row items-start justify-between gap-4 space-y-0">
+          <CardHeader className="p-5 border-b border-v-border/70 flex flex-row items-start justify-between gap-4 space-y-0">
             <div>
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center">
+                <div className="w-8 h-8 rounded-xl bg-primary-soft border border-primary/20 text-primary flex items-center justify-center shrink-0">
                   <sec.icon className="w-4 h-4" />
                 </div>
                 <CardTitle className="text-base font-bold text-text">{sec.title}</CardTitle>
               </div>
-              <p className="text-xs text-text-muted mt-1.5 leading-relaxed">{sec.blurb}</p>
+              <p className="text-xs text-text-muted mt-1 leading-relaxed">{sec.blurb}</p>
             </div>
 
             {sec.fields && !readOnly && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={resetSection}
-                className="text-xs text-text-muted hover:text-text flex items-center gap-1.5 shrink-0"
+                className="h-8 text-xs border-v-border text-text-muted hover:text-text hover:bg-bg-page rounded-xl gap-1.5 cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Reset Defaults
+                Reset
               </Button>
             )}
           </CardHeader>
 
-          <CardContent className="p-6">
-            {sec.fields?.map((f) => (
-              <SettingRow
-                key={f.k}
-                f={f}
-                value={draft.v[f.k]}
-                set={setV(f.k)}
-                disabled={readOnly}
-              />
-            ))}
+          <CardContent className="p-5">
+            {isLoading ? (
+              <div className="space-y-4 py-2">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="flex items-center justify-between gap-6 py-3 border-b border-v-border/50 last:border-0">
+                    <div className="space-y-2 flex-1">
+                      <Skeleton className="h-4 w-44 rounded" />
+                      <Skeleton className="h-3 w-full max-w-72 rounded" />
+                    </div>
+                    <Skeleton className="h-8 w-40 rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                {sec.fields?.map((f) => (
+                  <SettingRow
+                    key={f.k}
+                    f={f}
+                    value={draft.v[f.k]}
+                    set={setV(f.k)}
+                    disabled={readOnly}
+                  />
+                ))}
 
-            {tab === "cameras" && (
-              <CamerasSection
-                cams={draft.cams}
-                set={(cams) => setDraft((d) => ({ ...d, cams }))}
-                disabled={readOnly}
-              />
+                {tab === "cameras" && (
+                  <CamerasSection
+                    cams={draft.cams}
+                    set={(cams) => setDraft((d) => ({ ...d, cams }))}
+                    disabled={readOnly}
+                  />
+                )}
+
+                {tab === "gallery" && <GallerySection disabled={readOnly} />}
+
+                {tab === "access" && <AccessSection disabled={readOnly} />}
+              </>
             )}
-
-            {tab === "gallery" && <GallerySection disabled={readOnly} />}
-
-            {tab === "access" && <AccessSection disabled={readOnly} />}
           </CardContent>
         </Card>
       </div>
 
-      {/* Floating Save / Discard Bar (Shows when changes are unsaved) */}
+      {/* Floating Save Bar */}
       {dirty && !readOnly && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-full max-w-2xl px-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-surface/95 backdrop-blur-md border border-v-border shadow-2xl">
-            <div className="flex items-center gap-3">
-              <span className="w-2.5 h-2.5 rounded-full bg-warning animate-ping shrink-0" />
-              <div>
-                <p className="text-xs font-semibold text-text">Unsaved modifications</p>
-                <p className="text-[11px] text-text-muted">
-                  {status === "error"
-                    ? "Error saving. Please retry."
-                    : status === "saved"
-                    ? "All changes persisted."
-                    : "You have unsaved changes in system settings."}
+        <div className="fixed bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 z-50 w-full max-w-xl px-4 animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <div className="flex items-center justify-between gap-4 px-4 py-3 rounded-2xl bg-surface/95 backdrop-blur-md border border-primary/30 shadow-[0_12px_32px_rgba(10,31,28,0.14)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-warning animate-pulse shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-text">Unsaved changes</p>
+                <p className="text-[11px] text-text-muted truncate">
+                  {status === "error" ? "Failed to save — retry" : "Save to apply configuration"}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setDraft(saved)}
-                className="text-xs rounded-xl border-v-border"
+                className="h-8 text-xs rounded-xl border-v-border cursor-pointer"
               >
                 Discard
               </Button>
@@ -865,7 +1026,7 @@ export function SettingsView({ readOnly = false }: { readOnly?: boolean }) {
                 size="sm"
                 onClick={save}
                 disabled={status === "saving"}
-                className="bg-primary hover:bg-primary-hover text-white text-xs rounded-xl flex items-center gap-2 shadow-xs cursor-pointer"
+                className="h-8 bg-primary hover:bg-primary-600 text-white text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
                 {status === "saving" ? "Saving..." : "Save Changes"}

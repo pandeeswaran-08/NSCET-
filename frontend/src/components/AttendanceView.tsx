@@ -11,6 +11,7 @@ import {
   getDepartmentsForDegree,
 } from "@/lib/college";
 import { Button } from "@/components/ui/button";
+import { CustomSelect } from "@/components/ui/custom-select";
 import {
   Card,
   CardContent,
@@ -402,7 +403,7 @@ export function AttendanceView({
       {/* ========================================================================= */}
       {/* Attendance Table with Degree/Department Filters & Print Action */}
       {/* ========================================================================= */}
-      <Card className="border-v-border bg-surface shadow-md overflow-hidden rounded-2xl">
+      <Card className="border-v-border bg-surface shadow-xs rounded-2xl">
         {/* Filter Bar */}
         <div className="p-4 border-b border-v-border bg-surface space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -433,7 +434,7 @@ export function AttendanceView({
                 size="sm"
                 onClick={() => setIsPrintModalOpen(true)}
                 disabled={filteredRecords.length === 0}
-                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-surface-elevated text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
+                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-bg-page text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
                 title="Printable Attendance Sheet"
               >
                 <Printer className="w-3.5 h-3.5 text-primary shrink-0" strokeWidth={1.75} />
@@ -445,7 +446,7 @@ export function AttendanceView({
                 size="sm"
                 onClick={() => handleExport("csv")}
                 disabled={isExportingCsv || filteredRecords.length === 0}
-                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-surface-elevated text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
+                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-bg-page text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
               >
                 <Download
                   className={`w-3.5 h-3.5 shrink-0 ${isExportingCsv ? "animate-bounce" : ""}`}
@@ -459,7 +460,7 @@ export function AttendanceView({
                 size="sm"
                 onClick={() => handleExport("xlsx")}
                 disabled={isExportingXlsx || filteredRecords.length === 0}
-                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-surface-elevated text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
+                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-bg-page text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
               >
                 <FileSpreadsheet
                   className={`w-3.5 h-3.5 shrink-0 ${isExportingXlsx ? "animate-bounce" : ""}`}
@@ -473,7 +474,7 @@ export function AttendanceView({
                 size="sm"
                 onClick={fetchData}
                 disabled={isLoading}
-                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-surface-elevated text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
+                className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-bg-page text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 shrink-0 ${isLoading ? "animate-spin" : ""}`}
@@ -511,24 +512,21 @@ export function AttendanceView({
               <span className="text-xs font-medium text-text-muted whitespace-nowrap leading-none flex items-center">
                 Degree:
               </span>
-              <div className="relative inline-flex items-center">
-                <select
-                  value={selectedDegree}
-                  onChange={(e) => {
-                    setSelectedDegree(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="appearance-none h-8 pl-3 pr-8 py-0 rounded-xl bg-bg-page border border-v-border text-xs text-text font-medium leading-[30px] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                >
-                  <option value="all">All Degrees</option>
-                  {DEGREE_OPTIONS.map((deg: string) => (
-                    <option key={deg} value={deg}>
-                      {deg}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-text-muted absolute right-2.5 pointer-events-none shrink-0" strokeWidth={1.75} />
-              </div>
+              <CustomSelect
+                value={selectedDegree}
+                onChange={(v) => {
+                  setSelectedDegree(v);
+                  setCurrentPage(1);
+                }}
+                className="min-w-[130px]"
+              >
+                <option value="all">All Degrees</option>
+                {DEGREE_OPTIONS.map((deg: string) => (
+                  <option key={deg} value={deg}>
+                    {deg}
+                  </option>
+                ))}
+              </CustomSelect>
             </div>
 
             {/* Department Dependent Filter */}
@@ -536,24 +534,21 @@ export function AttendanceView({
               <span className="text-xs font-medium text-text-muted whitespace-nowrap leading-none flex items-center">
                 Department:
               </span>
-              <div className="relative inline-flex items-center">
-                <select
-                  value={selectedDept}
-                  onChange={(e) => {
-                    setSelectedDept(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="appearance-none h-8 pl-3 pr-8 py-0 rounded-xl bg-bg-page border border-v-border text-xs text-text font-medium leading-[30px] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                >
-                  <option value="all">All Departments</option>
-                  {availableDepts.map((d: string) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-text-muted absolute right-2.5 pointer-events-none shrink-0" strokeWidth={1.75} />
-              </div>
+              <CustomSelect
+                value={selectedDept}
+                onChange={(v) => {
+                  setSelectedDept(v);
+                  setCurrentPage(1);
+                }}
+                className="min-w-[155px]"
+              >
+                <option value="all">All Departments</option>
+                {availableDepts.map((d: string) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </CustomSelect>
             </div>
 
             {/* Academic Year Filter */}
@@ -561,24 +556,21 @@ export function AttendanceView({
               <span className="text-xs font-medium text-text-muted whitespace-nowrap leading-none flex items-center">
                 Year:
               </span>
-              <div className="relative inline-flex items-center">
-                <select
-                  value={selectedYear}
-                  onChange={(e) => {
-                    setSelectedYear(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="appearance-none h-8 pl-3 pr-8 py-0 rounded-xl bg-bg-page border border-v-border text-xs text-text font-medium leading-[30px] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 cursor-pointer"
-                >
-                  <option value="all">All Years</option>
-                  {ACADEMIC_YEARS.map((yr) => (
-                    <option key={yr.value} value={yr.value}>
-                      {yr.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-text-muted absolute right-2.5 pointer-events-none shrink-0" strokeWidth={1.75} />
-              </div>
+              <CustomSelect
+                value={selectedYear}
+                onChange={(v) => {
+                  setSelectedYear(v);
+                  setCurrentPage(1);
+                }}
+                className="min-w-[120px]"
+              >
+                <option value="all">All Years</option>
+                {ACADEMIC_YEARS.map((yr) => (
+                  <option key={yr.value} value={String(yr.value)}>
+                    {yr.label}
+                  </option>
+                ))}
+              </CustomSelect>
             </div>
 
             {/* Event Kind Segmented Control */}
@@ -1013,22 +1005,21 @@ export function AttendanceView({
             {/* Page Size Select */}
             <div className="flex items-center gap-1.5 ml-2">
               <span className="whitespace-nowrap leading-none flex items-center">Per page:</span>
-              <div className="relative inline-flex items-center">
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="appearance-none h-7 pl-2.5 pr-6 py-0 rounded-lg bg-bg-page border border-v-border text-text text-xs font-semibold leading-[26px] cursor-pointer focus:outline-none"
-                >
-                  <option value={10}>10</option>
-                  <option value={15}>15</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                </select>
-                <ChevronDown className="w-3 h-3 text-text-muted absolute right-1.5 pointer-events-none shrink-0" strokeWidth={1.75} />
-              </div>
+              <CustomSelect
+                value={String(pageSize)}
+                onChange={(v) => {
+                  setPageSize(Number(v));
+                  setCurrentPage(1);
+                }}
+                dropUp
+                className="w-[68px]"
+                menuClassName="min-w-[68px]"
+              >
+                <option value="10">10</option>
+                <option value="15">15</option>
+                <option value="25">25</option>
+                <option value="50">50</option>
+              </CustomSelect>
             </div>
           </div>
 

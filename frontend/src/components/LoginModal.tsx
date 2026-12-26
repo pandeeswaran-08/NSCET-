@@ -85,7 +85,7 @@ export function SaaSLoginCard({
       {onClose && (
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 z-20 w-8 h-8 rounded-lg bg-bg-page hover:bg-surface-elevated text-text-muted hover:text-text flex items-center justify-center transition-colors cursor-pointer border border-v-border"
+          className="absolute top-4 right-4 z-20 w-8 h-8 rounded-lg bg-bg-page hover:bg-bg-page text-text-muted hover:text-text flex items-center justify-center transition-colors cursor-pointer border border-v-border"
           aria-label="Close dialog"
         >
           <X className="w-4 h-4" strokeWidth={1.75} />

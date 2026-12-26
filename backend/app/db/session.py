@@ -12,6 +12,10 @@ from app.db.models import Base
 
 
 def make_engine(url: str) -> Engine:
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
     if url.startswith("sqlite"):
         if ":memory:" in url:
             return create_engine(url, connect_args={"check_same_thread": False}, poolclass=StaticPool)

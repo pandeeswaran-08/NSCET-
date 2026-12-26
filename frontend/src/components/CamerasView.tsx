@@ -1,672 +1,611 @@
-import React, { useEffect, useState, useMemo, useRef } from "react";
-import { api, CameraInfo } from "@/lib/api";
-import { COLLEGE_SHORT_NAME } from "@/lib/college";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { api, CameraInfo, FaceResult } from "@/lib/api";
+import { CameraTile, CctvCameraConfig } from "@/components/CameraTile";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
+import { CustomSelect } from "@/components/ui/custom-select";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import {
-  Video,
-  RefreshCw,
-  Radio,
   Camera,
+  CameraOff,
+  Plus,
+  X,
+  LayoutGrid,
   Maximize2,
+  Minimize2,
+  Volume2,
+  VolumeX,
+  Wifi,
+  Terminal,
   Copy,
   Check,
-  X,
-  Terminal,
-  ShieldCheck,
+  RefreshCw,
+  Video,
   Activity,
-  Cpu,
-  Layers,
 } from "lucide-react";
 
-interface CameraFeedPlayerProps {
-  camera: CameraInfo;
-  onExpand?: () => void;
-  fullscreen?: boolean;
-}
+const STORAGE_KEY = "nscet_cctv_channels_v1";
 
-function CameraFeedPlayer({
-  camera,
-  onExpand,
-  fullscreen = false,
-}: CameraFeedPlayerProps) {
-  const [frameSrc, setFrameSrc] = useState<string | null>(null);
-  const [faces, setFaces] = useState<any[]>([]);
-  const [status, setStatus] = useState<"live" | "standby" | "connecting">("connecting");
-  const [fps, setFps] = useState<number>(0);
-  const frameCountRef = useRef<number>(0);
-  const lastFpsCalcRef = useRef<number>(Date.now());
-  const wsRef = useRef<WebSocket | null>(null);
-  const pollTimerRef = useRef<any>(null);
+const DEFAULT_CAMERAS: CctvCameraConfig[] = [
+  { id: "CAM-01", label: "Main Entrance", type: "webcam" },
+];
 
-  useEffect(() => {
-    if (!camera.enabled) {
-      setStatus("standby");
-      return;
-    }
+type GridMode = "1x1" | "2x2" | "3x3";
 
-    let isMounted = true;
-    let ws: WebSocket | null = null;
-    let pollInterval: any = null;
-
-    // Start FPS counter interval (updates every 1s)
-    const fpsInterval = setInterval(() => {
-      const now = Date.now();
-      const elapsed = (now - lastFpsCalcRef.current) / 1000;
-      if (elapsed > 0) {
-        setFps(Math.round(frameCountRef.current / elapsed));
-      }
-      frameCountRef.current = 0;
-      lastFpsCalcRef.current = now;
-    }, 1000);
-
-    const tryWs = () => {
-      try {
-        const url = api.getStreamWsUrl(camera.id, true);
-        if (!url) {
-          startPolling();
-          return;
-        }
-
-        ws = new WebSocket(url);
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-          if (!isMounted) return;
-          setStatus("live");
-        };
-
-        ws.onmessage = (event) => {
-          if (!isMounted) return;
-          try {
-            const data = JSON.parse(event.data);
-            if (data.frame_b64) {
-              setFrameSrc(`data:image/jpeg;base64,${data.frame_b64}`);
-              frameCountRef.current += 1;
-              setStatus("live");
-            }
-            if (data.faces) {
-              setFaces(data.faces);
-            }
-          } catch {
-            // ignore parse err
-          }
-        };
-
-        ws.onerror = () => {
-          if (!isMounted) return;
-          ws?.close();
-        };
-
-        ws.onclose = () => {
-          if (!isMounted) return;
-          startPolling();
-        };
-      } catch {
-        startPolling();
-      }
-    };
-
-    const startPolling = () => {
-      if (pollInterval) return;
-      pollInterval = setInterval(async () => {
-        if (!isMounted) return;
-        try {
-          const imgUrl = api.getStreamFrameUrl(camera.id);
-          const res = await fetch(imgUrl);
-          if (res.ok) {
-            const blob = await res.blob();
-            const objectUrl = URL.createObjectURL(blob);
-            setFrameSrc((prev) => {
-              if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
-              return objectUrl;
-            });
-            frameCountRef.current += 1;
-            setStatus("live");
-          } else {
-            setStatus("standby");
-          }
-        } catch {
-          setStatus("standby");
-        }
-      }, 1200);
-      pollTimerRef.current = pollInterval;
-    };
-
-    tryWs();
-
-    return () => {
-      isMounted = false;
-      clearInterval(fpsInterval);
-      if (pollInterval) clearInterval(pollInterval);
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-      if (ws) {
-        ws.onclose = null;
-        ws.close();
-      }
-      setFrameSrc((prev) => {
-        if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
-        return null;
-      });
-    };
-  }, [camera.id, camera.enabled]);
-
-  return (
-    <div
-      className={`relative aspect-video w-full rounded-xl bg-bg-page border border-v-border overflow-hidden group/tile shadow-inner flex items-center justify-center ${
-        fullscreen ? "max-h-[70vh]" : ""
-      }`}
-    >
-      {/* HUD Corner Brackets */}
-      <div className="absolute top-2.5 left-2.5 w-4 h-4 hud-corner-tl opacity-75 pointer-events-none z-20" />
-      <div className="absolute top-2.5 right-2.5 w-4 h-4 hud-corner-tr opacity-75 pointer-events-none z-20" />
-      <div className="absolute bottom-2.5 left-2.5 w-4 h-4 hud-corner-bl opacity-75 pointer-events-none z-20" />
-      <div className="absolute bottom-2.5 right-2.5 w-4 h-4 hud-corner-br opacity-75 pointer-events-none z-20" />
-
-      {/* Live Video Frame or Standby Placeholder */}
-      {status === "live" && frameSrc ? (
-        <div className="relative w-full h-full">
-          <img
-            src={frameSrc}
-            alt={`Live feed from ${camera.id}`}
-            className="w-full h-full object-cover"
-          />
-
-          {/* Render Detected Faces Overlay */}
-          {faces.map((face, idx) => {
-            const [x1, y1, x2, y2] = face.bbox;
-            // Frame is standard 640x480 or 1280x720; normalize percentage
-            const leftPct = `${Math.max(0, Math.min(100, (x1 / 640) * 100))}%`;
-            const topPct = `${Math.max(0, Math.min(100, (y1 / 480) * 100))}%`;
-            const widthPct = `${Math.max(5, Math.min(100, ((x2 - x1) / 640) * 100))}%`;
-            const heightPct = `${Math.max(5, Math.min(100, ((y2 - y1) / 480) * 100))}%`;
-            const isSpoof = face.status === "spoof";
-            const isMatch = !isSpoof && (face.status === "match" || face.score > 0.45);
-
-            return (
-              <div
-                key={idx}
-                className="absolute pointer-events-none transition-all duration-100"
-                style={{
-                  left: leftPct,
-                  top: topPct,
-                  width: widthPct,
-                  height: heightPct,
-                }}
-              >
-                <div
-                  className={`w-full h-full border-2 rounded-xs ${
-                    isSpoof
-                      ? "border-danger shadow-[0_0_12px_rgba(225,29,72,0.5)]"
-                      : isMatch
-                        ? "border-primary shadow-[0_0_12px_rgba(14,122,95,0.4)]"
-                        : "border-warning shadow-[0_0_12px_rgba(217,119,6,0.4)]"
-                  }`}
-                />
-                <div
-                  className={`absolute -top-5 left-0 px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold text-white whitespace-nowrap leading-none ${
-                    isSpoof ? "bg-danger" : isMatch ? "bg-primary" : "bg-warning"
-                  }`}
-                >
-                  {isSpoof ? "Spoof Attack" : isMatch ? face.name : "Unknown"} ({Math.round((face.score || 0) * 100)}%)
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="flex flex-col items-center justify-center p-4 text-center space-y-2 z-10">
-          <div className="w-12 h-12 rounded-2xl bg-surface border border-v-border flex items-center justify-center text-primary/80 group-hover/tile:scale-105 transition-transform duration-200 shadow-xs">
-            <Camera className="w-6 h-6" strokeWidth={1.75} />
-          </div>
-          <span className="text-xs font-semibold text-text font-mono truncate max-w-full leading-tight">
-            Stream: {camera.id}
-          </span>
-          <span className="text-[11px] text-text-muted max-w-[200px] leading-tight">
-            {camera.enabled
-              ? "Awaiting worker feed — start worker to begin live processing"
-              : "Camera channel standby / inactive"}
-          </span>
-        </div>
-      )}
-
-      {/* Fullscreen Button Overlay */}
-      {!fullscreen && onExpand && (
-        <button
-          onClick={onExpand}
-          className="absolute top-2.5 right-2.5 p-1.5 rounded-lg bg-surface/85 backdrop-blur-md border border-v-border text-text-muted hover:text-text opacity-0 group-hover/tile:opacity-100 transition-opacity cursor-pointer shadow-xs z-30"
-          title="Expand to Fullscreen View"
-          aria-label="Expand stream"
-        >
-          <Maximize2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-        </button>
-      )}
-
-      {/* Top Left Process & Health Status Tag */}
-      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 bg-surface/85 backdrop-blur-md px-2 py-0.5 rounded-md text-[10px] text-text border border-v-border font-mono whitespace-nowrap leading-none z-20">
-        <span
-          className={`w-1.5 h-1.5 rounded-full ${
-            status === "live"
-              ? "bg-primary animate-pulse"
-              : "bg-text-muted"
-          }`}
-        />
-        <span>{status === "live" ? "LIVE FEED" : "STANDBY"}</span>
-        {status === "live" && fps > 0 && (
-          <span className="text-text-muted ml-1 font-semibold">{fps} FPS</span>
-        )}
-      </div>
-
-      {/* Bottom Face Detection Summary Tag */}
-      <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 bg-surface/85 backdrop-blur-md px-2 py-0.5 rounded-md text-[10px] text-text-muted border border-v-border font-mono whitespace-nowrap leading-none z-20">
-        <ShieldCheck className="w-3 h-3 text-primary shrink-0" strokeWidth={1.75} />
-        <span>
-          {faces.length > 0
-            ? `${faces.length} Face${faces.length > 1 ? "s" : ""} Tracked`
-            : "YOLO11s Active"}
-        </span>
-      </div>
-
-      {/* Bottom Right Mode Tag */}
-      <div className="absolute bottom-2.5 right-2.5 bg-surface/85 backdrop-blur-md px-2 py-0.5 rounded-md text-[10px] text-text-muted border border-v-border font-mono whitespace-nowrap leading-none z-20">
-        <span className="uppercase">{camera.mode}</span>
-      </div>
-    </div>
-  );
+function loadSavedCameras(): CctvCameraConfig[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_CAMERAS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_CAMERAS;
 }
 
 export function CamerasView() {
-  const [cameras, setCameras] = useState<CameraInfo[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [copiedWorkerCommand, setCopiedWorkerCommand] = useState(false);
-  const [selectedFullscreenCam, setSelectedFullscreenCam] =
-    useState<CameraInfo | null>(null);
+  const [cameras, setCameras] = useState<CctvCameraConfig[]>(loadSavedCameras);
+  const [selectedId, setSelectedId] = useState<string>(() => loadSavedCameras()[0]?.id || "CAM-01");
+  const [gridMode, setGridMode] = useState<GridMode>(() => (loadSavedCameras().length > 1 ? "2x2" : "1x1"));
+  const [activeStreams, setActiveStreams] = useState<Record<string, boolean>>({});
+  const [startSignal, setStartSignal] = useState(0);
+  const [stopSignal, setStopSignal] = useState(0);
 
-  const fetchCameras = async () => {
-    setIsLoading(true);
-    try {
-      const data = await api.getCameras();
-      setCameras(data);
-    } catch (err: any) {
-      console.error("Failed to load cameras:", err);
-      toast.error("Could not fetch camera list");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [autoScan, setAutoScan] = useState(true);
+  const [markAttendance, setMarkAttendance] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [isWallFullscreen, setIsWallFullscreen] = useState(false);
+
+  // Add Camera form state
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newType, setNewType] = useState<"webcam" | "stream">("stream");
+  const [newLabel, setNewLabel] = useState("");
+  const [newDeviceId, setNewDeviceId] = useState("");
+  const [newStreamUrl, setNewStreamUrl] = useState("");
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+
+  // Backend worker camera sync
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const wallRef = useRef<HTMLDivElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const lastAlertRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
-    fetchCameras();
-  }, []);
-
-  const cameraMetrics = useMemo(() => {
-    const total = cameras.length;
-    const online = cameras.filter((c) => c.enabled).length;
-    return {
-      total,
-      online,
-      onlinePct: total > 0 ? Math.round((online / total) * 100) : 100,
-    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cameras));
+    } catch {
+      // ignore
+    }
   }, [cameras]);
 
-  const copyWorkerCommand = () => {
-    navigator.clipboard.writeText("npm run worker");
-    setCopiedWorkerCommand(true);
-    toast.success("Command copied to clipboard!");
-    setTimeout(() => setCopiedWorkerCommand(false), 2000);
+  const refreshDevices = useCallback(async () => {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const vids = all.filter((d) => d.kind === "videoinput");
+      setDevices(vids);
+      if (vids.length > 0 && !newDeviceId) {
+        setNewDeviceId(vids[0].deviceId);
+      }
+    } catch {
+      // ignore
+    }
+  }, [newDeviceId]);
+
+  useEffect(() => {
+    if (showAddForm) void refreshDevices();
+  }, [showAddForm, refreshDevices]);
+
+  // Optionally sync backend-configured cameras into the grid
+  const syncBackendCameras = useCallback(async () => {
+    setIsSyncing(true);
+    try {
+      const data: CameraInfo[] = await api.getCameras();
+      if (data.length === 0) {
+        toast.info("No cameras configured in backend config.yaml.");
+        return;
+      }
+      setCameras((prev) => {
+        const existingUrls = new Set(prev.map((c) => c.streamUrl || c.id));
+        const additions: CctvCameraConfig[] = data
+          .filter((c) => !existingUrls.has(c.id))
+          .map((c) => ({
+            id: c.id.toUpperCase(),
+            label: `Gate ${c.id} (${c.mode})`,
+            type: "stream" as const,
+            streamUrl: c.id,
+          }));
+        if (additions.length === 0) {
+          toast.info("All backend cameras are already in the grid.");
+          return prev;
+        }
+        toast.success(`Synced ${additions.length} backend camera(s).`);
+        return [...prev, ...additions];
+      });
+    } catch {
+      toast.error("Could not fetch backend camera list.");
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFs = () => setIsWallFullscreen(document.fullscreenElement === wallRef.current);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFs);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        void audioCtxRef.current.close();
+      }
+    };
+  }, []);
+
+  const toggleWallFullscreen = useCallback(async () => {
+    const el = wallRef.current;
+    if (!el) return;
+    try {
+      if (!document.fullscreenElement) await el.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch {
+      toast.error("Fullscreen mode is not available in this browser.");
+    }
+  }, []);
+
+  const playChime = useCallback(
+    (type: "success" | "fail") => {
+      if (!soundEnabled) return;
+      try {
+        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+          audioCtxRef.current = new AudioContextClass();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === "suspended") void ctx.resume();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        if (type === "success") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(659.25, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        } else {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(220, ctx.currentTime);
+          osc.frequency.setValueAtTime(196, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        }
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.3);
+      } catch {
+        // ignore
+      }
+    },
+    [soundEnabled],
+  );
+
+  const handleFacesDetected = useCallback(
+    (cam: CctvCameraConfig, faces: FaceResult[]) => {
+      const top = faces[0];
+      const isSpoof = top.status === "spoof";
+      const isMatch =
+        !isSpoof && (top.status === "match" || (top.person_id !== null && top.score > 0.45));
+      const key = `${cam.id}:${top.name}`;
+      const now = Date.now();
+      if (now - (lastAlertRef.current[key] || 0) < 3500) return;
+      lastAlertRef.current[key] = now;
+
+      if (isSpoof) {
+        playChime("fail");
+        toast.error(`[${cam.id}] Spoof alert detected.`);
+      } else if (isMatch) {
+        playChime("success");
+        if (top.marked) {
+          toast.success(
+            `[${cam.id}] ${top.name} (${top.marked === "check_in" ? "Check-In" : "Check-Out"})`,
+          );
+        }
+      } else {
+        playChime("fail");
+        toast.warning(`[${cam.id}] Unrecognized face detected.`);
+      }
+    },
+    [playChime],
+  );
+
+  const handleStreamStateChange = useCallback((id: string, active: boolean) => {
+    setActiveStreams((prev) => ({ ...prev, [id]: active }));
+  }, []);
+
+  const handleAddCamera = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextNum =
+      cameras.reduce((max, c) => {
+        const m = c.id.match(/(\d+)$/);
+        return Math.max(max, m ? parseInt(m[1], 10) : 0);
+      }, 0) + 1;
+    const id = `CAM-${String(nextNum).padStart(2, "0")}`;
+    const label = newLabel.trim() || (newType === "stream" ? `IP Camera ${nextNum}` : `Webcam ${nextNum}`);
+
+    if (newType === "stream" && !newStreamUrl.trim()) {
+      toast.error("Enter an HTTP/MJPEG stream URL or backend camera ID (e.g. cam0).");
+      return;
+    }
+
+    const newCam: CctvCameraConfig = {
+      id,
+      label,
+      type: newType,
+      deviceId: newType === "webcam" ? newDeviceId || undefined : undefined,
+      streamUrl: newType === "stream" ? newStreamUrl.trim() : undefined,
+    };
+
+    setCameras((prev) => {
+      const updated = [...prev, newCam];
+      if (updated.length === 2 && gridMode === "1x1") setGridMode("2x2");
+      if (updated.length >= 5 && gridMode === "2x2") setGridMode("3x3");
+      return updated;
+    });
+    setSelectedId(id);
+    setNewLabel("");
+    setNewStreamUrl("");
+    setShowAddForm(false);
+    toast.success(`Added ${id} (${label})`);
   };
 
+  const handleRemoveCamera = useCallback(
+    (id: string) => {
+      setCameras((prev) => {
+        const next = prev.filter((c) => c.id !== id);
+        if (next.length === 1) setGridMode("1x1");
+        if (selectedId === id && next[0]) setSelectedId(next[0].id);
+        return next.length > 0 ? next : DEFAULT_CAMERAS;
+      });
+      setActiveStreams((prev) => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+    },
+    [selectedId],
+  );
+
+  const copyCommand = () => {
+    void navigator.clipboard.writeText("npm run worker");
+    setCopied(true);
+    toast.success("Copied: npm run worker");
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const activeCount = Object.values(activeStreams).filter(Boolean).length;
+  const visibleCameras =
+    gridMode === "1x1"
+      ? cameras.filter((c) => c.id === selectedId).slice(0, 1)
+      : cameras;
+  const displayList = visibleCameras.length > 0 ? visibleCameras : cameras.slice(0, 1);
+
+  const gridClass =
+    gridMode === "1x1"
+      ? "grid-cols-1"
+      : gridMode === "2x2"
+        ? "grid-cols-1 md:grid-cols-2"
+        : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3";
+
   return (
-    <div className="space-y-6">
-      {/* ========================================================================= */}
-      {/* 4 High-Density KPI Cards */}
-      {/* ========================================================================= */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Configured Cameras */}
-        <Card className="border-v-border bg-surface shadow-xs hover:border-primary/40 transition-colors rounded-2xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1 min-w-0">
-              <span className="t-eyebrow text-text-muted">
-                Configured Streams
-              </span>
-              {isLoading ? (
-                <Skeleton className="h-9 w-20 rounded-md" />
-              ) : (
-                <div className="flex items-baseline gap-2">
-                  <h3 className="t-kpi text-text tabular-nums">
-                    {cameraMetrics.total || 3}
-                  </h3>
-                  <span className="t-small text-text-muted font-medium whitespace-nowrap">
-                    channels
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-bg-page border border-v-border flex items-center justify-center text-primary shrink-0">
-              <Video className="w-5 h-5" strokeWidth={1.75} />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Online Status */}
-        <Card className="border-v-border bg-surface shadow-xs hover:border-primary/40 transition-colors rounded-2xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1 min-w-0">
-              <span className="t-eyebrow text-text-muted">
-                Online Feeds
-              </span>
-              {isLoading ? (
-                <Skeleton className="h-9 w-20 rounded-md" />
-              ) : (
-                <div className="flex items-baseline gap-2">
-                  <h3 className="t-kpi text-primary tabular-nums">
-                    {cameraMetrics.online || 2}
-                  </h3>
-                  <span className="t-small text-primary font-medium inline-flex items-center gap-1 whitespace-nowrap">
-                    <Activity className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                    {cameraMetrics.onlinePct}% active
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-primary-soft border border-primary/25 flex items-center justify-center text-primary shrink-0">
-              <Activity className="w-5 h-5" strokeWidth={1.75} />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Inference FPS */}
-        <Card className="border-v-border bg-surface shadow-xs hover:border-primary/40 transition-colors rounded-2xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1 min-w-0">
-              <span className="t-eyebrow text-text-muted">
-                Throughput
-              </span>
-              {isLoading ? (
-                <Skeleton className="h-9 w-20 rounded-md" />
-              ) : (
-                <div className="flex items-baseline gap-2">
-                  <h3 className="t-kpi text-text tabular-nums">
-                    30 FPS
-                  </h3>
-                  <span className="t-small text-text-muted font-medium whitespace-nowrap">
-                    real-time
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-bg-page border border-v-border flex items-center justify-center text-primary shrink-0">
-              <Cpu className="w-5 h-5" strokeWidth={1.75} />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* AI Detector */}
-        <Card className="border-v-border bg-surface shadow-xs hover:border-primary/40 transition-colors rounded-2xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1 min-w-0">
-              <span className="t-eyebrow text-text-muted">
-                AI Detector
-              </span>
-              {isLoading ? (
-                <Skeleton className="h-9 w-20 rounded-md" />
-              ) : (
-                <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                  <h3 className="text-2xl 2xl:text-3xl font-extrabold text-primary tracking-tight tabular-nums leading-none">
-                    YOLO11s
-                  </h3>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-primary-soft text-primary border border-primary/25 whitespace-nowrap shrink-0">
-                    <ShieldCheck className="w-3 h-3 text-primary shrink-0" strokeWidth={2} />
-                    Active
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-primary-soft border border-primary/25 flex items-center justify-center text-primary shrink-0">
-              <Layers className="w-5 h-5" strokeWidth={1.75} />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Header and Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-primary-soft border border-primary/25 flex items-center justify-center text-primary shrink-0">
-            <Video className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-          <div className="min-w-0">
-            <h2 className="t-title font-bold text-text leading-tight truncate">
-              Gate & Entrance Cameras
-            </h2>
-            <p className="t-small text-text-muted mt-0.5 leading-snug">
-              Real-time institutional camera monitoring with automated face
-              detection and entry tracking
-            </p>
-          </div>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchCameras}
-          disabled={isLoading}
-          className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-surface-elevated text-text inline-flex items-center justify-center gap-1.5 cursor-pointer leading-none shrink-0"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 shrink-0 ${isLoading ? "animate-spin" : ""}`}
-            strokeWidth={1.75}
-          />
-          <span>Refresh Streams</span>
-        </Button>
-      </div>
-
-      {/* Cameras Grid */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[...Array(3)].map((_, i) => (
-            <Card
-              key={i}
-              className="border-v-border bg-surface p-4 space-y-4 rounded-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <Skeleton className="h-5 w-28 rounded" />
-                <Skeleton className="h-5 w-16 rounded-full" />
-              </div>
-              <Skeleton className="aspect-video w-full rounded-xl" />
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-full rounded" />
-                <Skeleton className="h-4 w-3/4 rounded" />
-              </div>
-            </Card>
-          ))}
-        </div>
-      ) : cameras.length === 0 ? (
-        <Card className="border-v-border bg-surface p-12 text-center text-text-muted rounded-2xl">
-          <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-bg-page border border-v-border flex items-center justify-center text-text-muted shadow-xs">
-              <Video className="w-6 h-6" strokeWidth={1.75} />
-            </div>
-            <p className="t-body font-semibold text-text">
-              No entrance cameras configured
-            </p>
-            <p className="t-small text-text-muted">
-              Configure camera stream endpoints in system configuration to
-              enable automated gate attendance.
-            </p>
-          </div>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {cameras.map((cam) => {
-            const isOnline = cam.enabled;
-
-            return (
-              <Card
-                key={cam.id}
-                className="border-v-border bg-surface shadow-xs hover:border-primary/40 hover:shadow-md transition-all duration-200 overflow-hidden group flex flex-col justify-between rounded-2xl"
-              >
-                <CardHeader className="p-4 pb-3 border-b border-v-border">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardTitle className="text-sm font-bold font-mono flex items-center gap-2 text-text min-w-0 truncate leading-tight">
-                      <Radio
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isOnline
-                            ? "text-primary animate-pulse"
-                            : "text-text-muted"
-                        }`}
-                        strokeWidth={1.75}
-                      />
-                      <span className="truncate">{cam.id}</span>
-                    </CardTitle>
-                    <span
-                      className={`text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap leading-none inline-flex items-center ${
-                        isOnline
-                          ? "bg-primary-soft text-primary border-primary/30"
-                          : "bg-bg-page border-v-border text-text-muted"
-                      }`}
-                    >
-                      {isOnline ? "Active" : "Standby"}
-                    </span>
-                  </div>
-                  <CardDescription className="text-xs text-text-muted mt-0.5 leading-normal">
-                    Gate Mode:{" "}
-                    <span className="font-semibold uppercase text-text">
-                      {cam.mode}
-                    </span>
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="p-4 space-y-4 flex-1 flex flex-col justify-between">
-                  {/* Live Stream Component */}
-                  <CameraFeedPlayer
-                    camera={cam}
-                    onExpand={() => setSelectedFullscreenCam(cam)}
-                  />
-
-                  {/* Operational Process Specifications */}
-                  <div className="text-xs text-text-muted space-y-2 pt-2 border-t border-v-border">
-                    <div className="flex items-center justify-between leading-none">
-                      <span>Attendance Marking:</span>
-                      <span className="font-semibold text-text capitalize">
-                        {cam.mode}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between leading-none">
-                      <span>Liveness Check:</span>
-                      <span className="font-medium text-text">
-                        Blink Detection Active
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between leading-none">
-                      <span>Duplicate Entry Guard:</span>
-                      <span className="font-mono text-primary font-semibold">
-                        Active Cooldown
-                      </span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* Background Worker Instruction Panel */}
-      {/* ========================================================================= */}
-      <div className="p-4 bg-surface border border-v-border rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-primary-soft border border-primary/25 flex items-center justify-center text-primary shrink-0 mt-0.5">
-            <Terminal className="w-4 h-4" strokeWidth={1.75} />
-          </div>
-          <div className="space-y-0.5 min-w-0">
-            <p className="font-semibold text-text t-body">
-              Camera Stream Worker Process
-            </p>
-            <p className="text-text-muted t-small max-w-xl">
-              To activate continuous multi-camera gate ingestion and automatic
-              check-in/out marking across security gates, launch the worker
-              process in your terminal:
-            </p>
-          </div>
-        </div>
-
-        {/* Copyable Command Block */}
-        <div className="flex items-center gap-2 bg-bg-page px-3 py-1.5 rounded-xl border border-v-border w-full sm:w-auto justify-between shrink-0">
-          <code className="text-primary font-mono text-xs font-semibold">
-            npm run worker
-          </code>
+    <div className="space-y-3.5">
+      {/* Compact Multi-CCTV Toolbar */}
+      <Card className="border-v-border bg-surface shadow-xs rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            size="icon"
-            variant="ghost"
-            onClick={copyWorkerCommand}
-            className="h-7 w-7 text-text-muted hover:text-text rounded-lg cursor-pointer"
-            title="Copy command to clipboard"
+            size="sm"
+            onClick={() => setShowAddForm((p) => !p)}
+            className="h-8 px-3 bg-primary text-white hover:bg-primary-600 text-xs font-semibold gap-1.5 rounded-xl cursor-pointer"
           >
-            {copiedWorkerCommand ? (
-              <Check className="w-3.5 h-3.5 text-primary" strokeWidth={1.75} />
+            {showAddForm ? (
+              <>
+                <X className="w-3.5 h-3.5" /> Cancel
+              </>
             ) : (
-              <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <>
+                <Plus className="w-3.5 h-3.5" /> Add Camera
+              </>
             )}
           </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setStartSignal((s) => s + 1)}
+            className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-bg-page text-text gap-1.5 rounded-xl cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5" /> Connect All
+          </Button>
+
+          {activeCount > 0 && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => setStopSignal((s) => s + 1)}
+              className="h-8 px-3 text-xs font-semibold gap-1.5 rounded-xl cursor-pointer"
+            >
+              <CameraOff className="w-3.5 h-3.5" /> Stop ({activeCount})
+            </Button>
+          )}
+
+          {/* Grid Selector */}
+          <div className="inline-flex items-center p-0.5 rounded-xl bg-bg-page border border-v-border">
+            <LayoutGrid className="w-3.5 h-3.5 text-text-muted ml-1.5 mr-1" />
+            {(["1x1", "2x2", "3x3"] as GridMode[]).map((mode) => (
+              <button
+                key={mode}
+                onClick={() => setGridMode(mode)}
+                className={`px-2 py-1 rounded-lg font-mono text-[10px] font-semibold cursor-pointer transition-colors ${
+                  gridMode === mode
+                    ? "bg-surface text-text shadow-xs"
+                    : "text-text-muted hover:text-text"
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={toggleWallFullscreen}
+            className="h-8 px-3 text-xs font-medium border-v-border bg-surface hover:bg-bg-page text-text gap-1.5 rounded-xl cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5" /> Fullscreen Wall
+          </Button>
+        </div>
+
+        {/* Right: Auto-Scan, Attendance, Sound */}
+        <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-text">
+            <input
+              type="checkbox"
+              checked={autoScan}
+              onChange={(e) => setAutoScan(e.target.checked)}
+              className="rounded border-v-border text-primary w-3.5 h-3.5 cursor-pointer accent-primary"
+            />
+            <span className="font-semibold text-text">Auto-Scan</span>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-text">
+            <input
+              type="checkbox"
+              checked={markAttendance}
+              onChange={(e) => setMarkAttendance(e.target.checked)}
+              className="rounded border-v-border text-primary w-3.5 h-3.5 cursor-pointer accent-primary"
+            />
+            <span className="font-semibold text-text">Record Attendance</span>
+          </label>
+
+          <button
+            onClick={() => setSoundEnabled((s) => !s)}
+            className="p-1.5 rounded-lg border border-v-border bg-bg-page text-text-muted hover:text-text cursor-pointer"
+            title={soundEnabled ? "Mute chimes" : "Enable chimes"}
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-primary" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+      </Card>
+
+      {/* Inline Add CCTV Camera Form */}
+      {showAddForm && (
+        <form
+          onSubmit={handleAddCamera}
+          className="p-3.5 rounded-2xl bg-surface border border-primary/30 shadow-xs space-y-3 animate-fade-in-up"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-text">Connect New CCTV Camera</h4>
+            <div className="inline-flex p-0.5 rounded-xl bg-bg-page border border-v-border">
+              <button
+                type="button"
+                onClick={() => setNewType("stream")}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
+                  newType === "stream" ? "bg-surface text-text shadow-xs" : "text-text-muted"
+                }`}
+              >
+                <Wifi className="w-3 h-3" /> IP / RTSP / Worker ID
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewType("webcam")}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
+                  newType === "webcam" ? "bg-surface text-text shadow-xs" : "text-text-muted"
+                }`}
+              >
+                <Camera className="w-3 h-3" /> USB / Webcam
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            <div>
+              <label className="text-[10px] font-semibold text-text-muted block mb-1">
+                Camera Name
+              </label>
+              <Input
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value)}
+                placeholder="e.g. Gate 2 / Block A"
+                className="h-8 rounded-xl text-xs"
+              />
+            </div>
+
+            {newType === "stream" ? (
+              <div className="md:col-span-2">
+                <label className="text-[10px] font-semibold text-text-muted block mb-1">
+                  Stream URL or Backend Camera ID
+                </label>
+                <div className="flex gap-2">
+                  <Input
+                    value={newStreamUrl}
+                    onChange={(e) => setNewStreamUrl(e.target.value)}
+                    placeholder="cam0  or  http://192.168.1.10:8080/video"
+                    className="h-8 rounded-xl text-xs font-mono"
+                  />
+                  <Button
+                    type="submit"
+                    className="h-8 px-3.5 bg-primary text-white hover:bg-primary-600 rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    Add Camera
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="md:col-span-2">
+                <label className="text-[10px] font-semibold text-text-muted block mb-1">
+                  Select Video Device
+                </label>
+                <div className="flex gap-2">
+                  <CustomSelect
+                    value={newDeviceId}
+                    onChange={setNewDeviceId}
+                    className="flex-1"
+                  >
+                    {devices.length === 0 ? (
+                      <option value="">Default Camera (allow permission first)</option>
+                    ) : (
+                      devices.map((d, i) => (
+                        <option key={d.deviceId} value={d.deviceId}>
+                          {d.label || `USB Camera ${i + 1}`}
+                        </option>
+                      ))
+                    )}
+                  </CustomSelect>
+                  <Button
+                    type="submit"
+                    className="h-8 px-3.5 bg-primary text-white hover:bg-primary-600 rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    Add Camera
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </form>
+      )}
+
+      {/* Compact Status & Worker Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-mono text-text-muted">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1">
+            <Video className="w-3.5 h-3.5 text-primary" />
+            Channels: <strong className="text-text">{cameras.length}</strong>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Activity className="w-3.5 h-3.5 text-primary" />
+            Live: <strong className="text-primary">{activeCount}</strong>
+          </span>
+
+          {cameras.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 ml-1">
+              {cameras.map((cam) => (
+                <button
+                  key={cam.id}
+                  onClick={() => setSelectedId(cam.id)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] cursor-pointer transition-colors ${
+                    cam.id === selectedId
+                      ? "bg-primary-soft border-primary/40 text-primary font-semibold"
+                      : "bg-surface border-v-border text-text-muted hover:text-text"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${activeStreams[cam.id] ? "bg-primary animate-pulse" : "bg-text-faint"}`}
+                  />
+                  {cam.id}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => void syncBackendCameras()}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface border border-v-border hover:border-primary/40 text-[10px] text-text cursor-pointer"
+            title="Import cameras from backend config.yaml"
+          >
+            <RefreshCw className={`w-3 h-3 ${isSyncing ? "animate-spin text-primary" : ""}`} />
+            Sync Config
+          </button>
+
+          <button
+            onClick={copyCommand}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-bg-page border border-v-border hover:border-primary/40 text-[10px] cursor-pointer"
+            title="Copy worker start command"
+          >
+            <Terminal className="w-3 h-3 text-text-muted" />
+            <span className="text-primary font-semibold">npm run worker</span>
+            {copied ? <Check className="w-3 h-3 text-primary" /> : <Copy className="w-3 h-3 text-text-muted" />}
+          </button>
         </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* Fullscreen Stream Modal */}
-      {/* ========================================================================= */}
-      {selectedFullscreenCam && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar-bg/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-          <div className="bg-surface border border-v-border rounded-2xl shadow-2xl max-w-4xl w-full p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-v-border pb-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <Radio className="w-4 h-4 text-primary animate-pulse shrink-0" strokeWidth={1.75} />
-                <h3 className="font-bold t-body font-mono text-text truncate">
-                  {selectedFullscreenCam.id} Stream Fullscreen
-                </h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-bg-page border border-v-border text-text-muted shrink-0 whitespace-nowrap">
-                  {selectedFullscreenCam.mode.toUpperCase()}
-                </span>
-              </div>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setSelectedFullscreenCam(null)}
-                className="h-8 w-8 text-text-muted hover:text-text cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" strokeWidth={1.75} />
-              </Button>
+      {/* Multi-Camera CCTV Wall */}
+      <div
+        ref={wallRef}
+        className={
+          isWallFullscreen
+            ? "w-screen h-screen bg-[#061210] p-3 flex flex-col gap-3 overflow-auto"
+            : ""
+        }
+      >
+        {isWallFullscreen && (
+          <div className="flex items-center justify-between px-2 text-white">
+            <div className="flex items-center gap-2 font-mono text-xs tracking-widest uppercase">
+              <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+              NSCET CCTV WALL · {activeCount}/{cameras.length} LIVE
             </div>
-
-            {/* Live Feed in Fullscreen */}
-            <CameraFeedPlayer
-              camera={selectedFullscreenCam}
-              fullscreen={true}
-            />
-
-            <div className="flex justify-end pt-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSelectedFullscreenCam(null)}
-                className="t-small border-v-border bg-surface text-text cursor-pointer"
-              >
-                Close Stream
-              </Button>
-            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={toggleWallFullscreen}
+              className="h-8 bg-white/10 border-white/20 text-white hover:bg-white/20 text-xs cursor-pointer"
+            >
+              <Minimize2 className="w-3.5 h-3.5 mr-1.5" /> Exit Wall
+            </Button>
           </div>
+        )}
+
+        <div className={`grid gap-3 ${gridClass} ${isWallFullscreen ? "flex-1 content-center" : ""}`}>
+          {displayList.map((cam) => (
+            <CameraTile
+              key={cam.id}
+              camera={cam}
+              isSelected={selectedId === cam.id}
+              isSingleView={gridMode === "1x1" && !isWallFullscreen}
+              autoScan={autoScan}
+              markAttendance={markAttendance}
+              canRemove={cameras.length > 1}
+              onSelect={setSelectedId}
+              onRemove={handleRemoveCamera}
+              onFacesDetected={handleFacesDetected}
+              onStreamStateChange={handleStreamStateChange}
+              startSignal={startSignal}
+              stopSignal={stopSignal}
+            />
+          ))}
         </div>
-      )}
+      </div>
     </div>
   );
 }

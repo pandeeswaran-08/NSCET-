@@ -135,7 +135,7 @@ function ViewLoadingSkeleton() {
       <div className="flex items-center justify-between">
         <div className="space-y-2">
           <Skeleton className="h-7 w-48 rounded-lg" />
-          <Skeleton className="h-4 w-72 rounded-md" />
+          <Skeleton className="h-4 w-full max-w-72 rounded-md" />
         </div>
         <Skeleton className="h-9 w-28 rounded-lg" />
       </div>
@@ -375,7 +375,7 @@ function DashboardPage() {
         },
       },
     ],
-    [currentUser],
+    [currentUser, isSidebarCollapsed],
   );
 
   const filteredCommands = useMemo(() => {
@@ -790,7 +790,9 @@ function DashboardPage() {
               }`}
             >
               <Icon className="w-5 h-5" strokeWidth={1.75} />
-              <span className="text-[10px] tracking-tight">{item.label}</span>
+              <span className="text-[10px] tracking-tight truncate max-w-full leading-none">
+                {item.id === "analytics" ? "Analytics" : item.label}
+              </span>
             </button>
           );
         })}
