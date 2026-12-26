@@ -25,7 +25,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, getKioskToken, setKioskToken } from "@/lib/api";
+import { api, apiUrl, getKioskToken, setKioskToken } from "@/lib/api";
 
 type Cam = { id: string; name: string; url: string; mode: string };
 type State = { v: Record<string, number | string>; cams: Cam[] };
@@ -498,7 +498,7 @@ function GallerySection({ disabled }: { disabled: boolean }) {
   const [lastRebuilt, setLastRebuilt] = useState<Date | null>(null);
 
   const loadStats = () => {
-    fetch("/api/health")
+    fetch(apiUrl("/health"))
       .then((r) => r.json())
       .then((data) => setHealthData(data))
       .catch(() => {});
@@ -511,7 +511,7 @@ function GallerySection({ disabled }: { disabled: boolean }) {
   const handleRebuild = async () => {
     setStatus("busy");
     try {
-      const res = await fetch("/api/gallery/rebuild", { method: "POST" });
+      const res = await fetch(apiUrl("/gallery/rebuild"), { method: "POST" });
       if (res.ok) {
         const body = await res.json();
         setStatus("done");
@@ -712,7 +712,7 @@ export function SettingsView({ readOnly = false }: { readOnly?: boolean }) {
   const loadSettings = useCallback(() => {
     setIsLoading(true);
     setLoadError(null);
-    fetch("/api/settings")
+    fetch(apiUrl("/settings"))
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
@@ -774,7 +774,7 @@ export function SettingsView({ readOnly = false }: { readOnly?: boolean }) {
     }
     setStatus("saving");
     try {
-      const res = await fetch("/api/settings", {
+      const res = await fetch(apiUrl("/settings"), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...draft.v, cameras: draft.cams }),

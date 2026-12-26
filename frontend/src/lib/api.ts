@@ -86,6 +86,16 @@ const USER_STORAGE_KEY = "nscet_attendance_user";
 const KIOSK_TOKEN_KEY = "nscet_kiosk_token";
 const DEFAULT_KIOSK_TOKEN = "nscet-kiosk-live-token-secret";
 
+const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
+export function apiUrl(endpoint: string): string {
+  const clean = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  if (API_BASE) {
+    return `${API_BASE}${clean.replace(/^\/api(?=\/|$)/, "")}`;
+  }
+  return clean.startsWith("/api") ? clean : `/api${clean}`;
+}
+
 export function getAuthToken(): string | null {
   if (typeof window !== "undefined") {
     return localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -159,7 +169,7 @@ async function request<T>(
     headers.set("X-Kiosk-Token", kioskToken);
   }
 
-  const url = endpoint.startsWith("/api") ? endpoint : `/api${endpoint}`;
+  const url = apiUrl(endpoint);
   const response = await fetch(url, {
     ...options,
     headers,
@@ -363,13 +373,11 @@ export const api = {
       : apiKey
         ? `api_key=${encodeURIComponent(apiKey)}`
         : "";
-    return `/api/stream/${encodeURIComponent(cameraId)}/frame?${authParam}&t=${Date.now()}`;
+    return apiUrl(`/stream/${encodeURIComponent(cameraId)}/frame?${authParam}&t=${Date.now()}`);
   },
 
   getStreamWsUrl: (cameraId: string, includeFrame = true) => {
     if (typeof window === "undefined") return "";
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.host;
     const token = getAuthToken();
     const apiKey = getApiKey();
     const authParam = token
@@ -377,6 +385,12 @@ export const api = {
       : apiKey
         ? `api_key=${encodeURIComponent(apiKey)}`
         : "";
+    if (API_BASE) {
+      const wsBase = API_BASE.replace(/^http/i, "ws");
+      return `${wsBase}/stream/${encodeURIComponent(cameraId)}?${authParam}&include_frame=${includeFrame}`;
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const host = window.location.host;
     return `${proto}//${host}/api/stream/${encodeURIComponent(cameraId)}?${authParam}&include_frame=${includeFrame}`;
   },
 
@@ -407,6 +421,6 @@ export const api = {
     if (params?.degree) q.append("degree", params.degree);
     if (params?.department) q.append("department", params.department);
     if (params?.year) q.append("year", params.year.toString());
-    return `/api/attendance/export?${q.toString()}`;
+    return apiUrl(`/attendance/export?${q.toString()}`);
   },
 };
