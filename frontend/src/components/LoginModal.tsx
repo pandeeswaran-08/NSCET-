@@ -90,17 +90,6 @@ export function SaaSLoginCard({
     if (onClose) onClose();
   };
 
-  const fillDemoCredentials = (role: "admin" | "faculty") => {
-    if (role === "admin") {
-      setEmail(`admin@${COLLEGE_CONFIG.allowedEmailDomain}`);
-      setPassword("admin123");
-    } else {
-      setEmail(`faculty@${COLLEGE_CONFIG.allowedEmailDomain}`);
-      setPassword("faculty123");
-    }
-    toast.info(`Filled ${role.toUpperCase()} test credentials`);
-  };
-
   return (
     <div className="w-full max-w-md bg-surface text-text rounded-2xl border border-v-border overflow-hidden relative shadow-2xl">
       {/* Close button */}
@@ -277,51 +266,6 @@ export function SaaSLoginCard({
                 </button>
               </div>
             </div>
-
-            {/* Demo credentials card (Login mode only) */}
-            {mode === "login" && (
-            <div className="p-3.5 rounded-xl bg-bg-page border border-v-border space-y-2.5">
-              <div className="flex items-center justify-between text-xs leading-none">
-                <span className="text-text font-semibold inline-flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
-                  <span>Demo credentials</span>
-                </span>
-                <span className="text-[11px] text-text-muted">Click to autofill</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemoCredentials("admin")}
-                  className="p-3 rounded-xl bg-surface hover:bg-primary-soft text-left transition-colors border border-v-border cursor-pointer group space-y-1 shadow-2xs"
-                >
-                  <div className="text-xs font-semibold text-text group-hover:text-primary transition-colors leading-tight">
-                    Admin
-                  </div>
-                  <div className="text-[11px] text-text-muted font-mono truncate leading-tight">
-                    admin@nscet.edu.in
-                  </div>
-                  <div className="text-[10px] text-text-faint font-mono leading-tight">
-                    Pass: <span className="text-text-muted font-semibold">admin123</span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemoCredentials("faculty")}
-                  className="p-3 rounded-xl bg-surface hover:bg-primary-soft text-left transition-colors border border-v-border cursor-pointer group space-y-1 shadow-2xs"
-                >
-                  <div className="text-xs font-semibold text-text group-hover:text-primary transition-colors leading-tight">
-                    Faculty
-                  </div>
-                  <div className="text-[11px] text-text-muted font-mono truncate leading-tight">
-                    faculty@nscet.edu.in
-                  </div>
-                  <div className="text-[10px] text-text-faint font-mono leading-tight">
-                    Pass: <span className="text-text-muted font-semibold">faculty123</span>
-                  </div>
-                </button>
-              </div>
-            </div>
-            )}
 
             {/* Submit */}
             <Button
