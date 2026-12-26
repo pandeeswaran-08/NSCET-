@@ -69,6 +69,15 @@ class Repository:
         with self._sf() as s:
             return s.scalar(select(User).where(User.email == email.strip().lower()))
 
+    def get_user_by_name(self, name: str, role: str | None = None) -> User | None:
+        from sqlalchemy import func
+        clean = name.strip().lower()
+        with self._sf() as s:
+            stmt = select(User).where(func.lower(User.full_name) == clean)
+            if role:
+                stmt = stmt.where(User.role == role)
+            return s.scalar(stmt)
+
     def get_user_by_id(self, user_id: int) -> User | None:
         with self._sf() as s:
             return s.get(User, user_id)

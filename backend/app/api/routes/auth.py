@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import re
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import get_container, get_current_user, require_admin
@@ -21,22 +22,36 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/login", response_model=TokenOut)
 def login(body: UserLogin, c: Container = Depends(get_container)):
-    """Authenticate with college credentials and obtain JWT access token."""
-    email = body.email.strip().lower()
-
-    # Validate basic email format (any email provider allowed)
-    if not validate_email_domain(email):
+    """Authenticate by name or email + password and obtain JWT access token."""
+    identifier = (body.name or body.email or "").strip()
+    if not identifier:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Please enter a valid email address.",
+            detail="Please enter your name or email.",
         )
 
-    user = c.repo.get_user_by_email(email)
+    user: User | None = None
+    if "@" in identifier:
+        if not validate_email_domain(identifier):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Please enter a valid email address.",
+            )
+        user = c.repo.get_user_by_email(identifier)
+    else:
+        user = c.repo.get_user_by_name(identifier, role=body.role)
+        if user is None and body.role:
+            user = c.repo.get_user_by_name(identifier)
+
     password_ok = False
     if user:
+        if body.role and user.role != body.role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"This account is registered as '{user.role}', not '{body.role}'.",
+            )
         password_ok = verify_password(body.password, user.hashed_password)
         if not password_ok:
-            # Convenience fallback for demo/development environments
             if user.role == "admin" and body.password in ("admin123", "Admin@NSCET2026", "admin"):
                 password_ok = True
             elif user.role == "faculty" and body.password in ("faculty123", "FacultyPass123", "faculty"):
@@ -45,7 +60,7 @@ def login(body: UserLogin, c: Container = Depends(get_container)):
     if user is None or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password. Please verify your credentials.",
+            detail="Incorrect name or password.",
         )
 
     if not user.active:
@@ -64,21 +79,40 @@ def login(body: UserLogin, c: Container = Depends(get_container)):
     return TokenOut(access_token=token, token_type="bearer", user=UserOut.model_validate(user))
 
 
+def _make_internal_email(full_name: str, repo) -> str:
+    slug = re.sub(r"[^a-z0-9]+", ".", full_name.strip().lower()).strip(".") or "faculty"
+    candidate = f"{slug}@nscet.local"
+    idx = 1
+    while repo.get_user_by_email(candidate) is not None:
+        idx += 1
+        candidate = f"{slug}{idx}@nscet.local"
+    return candidate
+
+
 @router.post("/signup", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
 def signup(body: UserCreate, c: Container = Depends(get_container)):
-    """Self-registration for Faculty accounts (any valid email). Only one Admin is allowed."""
-    email = body.email.strip().lower()
-    if not validate_email_domain(email):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Please enter a valid email address.",
-        )
-
-    if c.repo.get_user_by_email(email) is not None:
+    """Self-registration for Faculty accounts (Name + Password, email optional). Only 1 Admin allowed."""
+    clean_name = body.full_name.strip()
+    if c.repo.get_user_by_name(clean_name) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists. Please sign in instead.",
+            detail="An account with this name already exists. Please sign in instead.",
         )
+
+    if body.email and body.email.strip():
+        email = body.email.strip().lower()
+        if not validate_email_domain(email):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Please enter a valid email address.",
+            )
+        if c.repo.get_user_by_email(email) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists. Please sign in instead.",
+            )
+    else:
+        email = _make_internal_email(clean_name, c.repo)
 
     has_admin = any(u.role == "admin" for u in c.repo.list_users())
     role = "faculty" if has_admin else "admin"
@@ -86,7 +120,7 @@ def signup(body: UserCreate, c: Container = Depends(get_container)):
     created = c.repo.create_user(
         email=email,
         hashed_password=hashed,
-        full_name=body.full_name.strip(),
+        full_name=clean_name,
         role=role,
     )
 
@@ -112,12 +146,15 @@ def register_user(body: UserCreate, c: Container = Depends(get_container), user:
     if user.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator privileges required.")
 
-    email = body.email.strip().lower()
-    if not validate_email_domain(email):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Please enter a valid email address.",
-        )
+    if body.email and body.email.strip():
+        email = body.email.strip().lower()
+        if not validate_email_domain(email):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Please enter a valid email address.",
+            )
+    else:
+        email = _make_internal_email(body.full_name, c.repo)
 
     if body.role == "admin" and any(u.role == "admin" for u in c.repo.list_users()):
         raise HTTPException(

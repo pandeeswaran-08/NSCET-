@@ -173,12 +173,34 @@ async function request<T>(
   }
 
   const url = apiUrl(endpoint);
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(url, {
+        ...options,
+        headers,
+      });
+      if (response.status >= 502 && response.status <= 504 && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      throw err;
+    }
+  }
+  response = response!;
 
   if (!response.ok) {
+    if (response.status >= 502 && response.status <= 504) {
+      throw new Error("Server is waking up (Render free tier). Please wait a few seconds and try again.");
+    }
     let errorDetail = `Error ${response.status}: ${response.statusText}`;
     try {
       const json = await response.json();
@@ -208,22 +230,27 @@ export const api = {
   getAuthToken,
   setAuthToken,
   removeAuthToken,
-  login: async (email: string, password: string) => {
+  login: async (nameOrEmail: string, password: string, role?: "admin" | "faculty") => {
+    const isEmail = nameOrEmail.includes("@");
     const res = await request<LoginResponse>("/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({
+        ...(isEmail ? { email: nameOrEmail } : { name: nameOrEmail }),
+        ...(role ? { role } : {}),
+        password,
+      }),
     });
     setAuthToken(res.access_token);
     setStoredUser(res.user);
     return res;
   },
 
-  signup: async (fullName: string, email: string, password: string) => {
+  signup: async (fullName: string, password: string) => {
     const res = await request<LoginResponse>("/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ full_name: fullName, email, password, role: "faculty" }),
+      body: JSON.stringify({ full_name: fullName, password, role: "faculty" }),
     });
     setAuthToken(res.access_token);
     setStoredUser(res.user);

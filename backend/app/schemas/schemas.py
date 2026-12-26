@@ -106,12 +106,14 @@ class UserOut(BaseModel):
 
 
 class UserLogin(BaseModel):
-    email: str = Field(..., description="College email (@nscet.edu.in)")
+    email: str | None = None
+    name: str | None = None
+    role: str | None = None
     password: str = Field(..., min_length=4)
 
 
 class UserCreate(BaseModel):
-    email: str
+    email: str | None = None
     password: str = Field(..., min_length=6)
     full_name: str = Field(..., min_length=1, max_length=128)
     role: str = Field("faculty", pattern="^(admin|faculty)$")
