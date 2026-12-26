@@ -37,7 +37,7 @@ export function SaaSLoginCard({
 }: SaaSLoginCardProps) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState("pandeesp448@gmail.com");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -230,7 +230,7 @@ export function SaaSLoginCard({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={`you@${COLLEGE_CONFIG.allowedEmailDomain}`}
+                  placeholder="pandeesp448@gmail.com"
                   className="pl-10 h-10 text-sm bg-surface border-v-border text-text placeholder:text-text-faint leading-normal"
                   required
                 />

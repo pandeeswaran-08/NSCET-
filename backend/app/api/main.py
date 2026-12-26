@@ -12,6 +12,7 @@ from app.api.routes import attendance, auth, health, persons, recognize, setting
 from app.core.college import COLLEGE_PAGE_TITLE
 from app.core.config import get_settings
 from app.core.logging import setup_logging
+from app.core.security import hash_password
 from app.db.repository import ConflictError, NotFoundError
 from app.services.container import Container
 from app.services.registration_service import DuplicateIdentityError, RegistrationError
@@ -30,6 +31,18 @@ def create_app(container: Container | None = None) -> FastAPI:
             app.state.container.gallery.refresh_if_stale()
         except Exception as exc:  # noqa: BLE001
             logger.error(f"Gallery init failed: {exc}")
+        try:
+            repo = app.state.container.repo
+            if repo.get_user_by_email("pandeesp448@gmail.com") is None:
+                repo.create_user(
+                    email="pandeesp448@gmail.com",
+                    hashed_password=hash_password("pandees12"),
+                    full_name="pandeesh",
+                    role="admin",
+                )
+                logger.info("Default admin account seeded: pandeesp448@gmail.com")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Default admin seed skipped: {exc}")
         logger.info("System ready")
         yield
         logger.info("System shutting down")
