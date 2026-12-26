@@ -86,7 +86,10 @@ const USER_STORAGE_KEY = "nscet_attendance_user";
 const KIOSK_TOKEN_KEY = "nscet_kiosk_token";
 const DEFAULT_KIOSK_TOKEN = "nscet-kiosk-live-token-secret";
 
-const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+const API_BASE = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? "https://nscet.onrender.com" : "")
+).replace(/\/+$/, "");
 
 export function apiUrl(endpoint: string): string {
   const clean = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
